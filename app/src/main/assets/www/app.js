@@ -2,6 +2,8 @@
 const $ = id => document.getElementById(id);
 const cv = $('cv'), mainCtx = cv.getContext('2d'), stage = $('stage'), panel = $('panel'), hint = $('hint');
 let ctx = mainCtx;
+const sideMQ = matchMedia('(min-width:900px),(orientation:landscape) and (min-width:560px)');
+sideMQ.addEventListener?.('change', () => setTimeout(() => draw(), 50));
 const STEPS = ['Форма помещения', 'Замеры', 'Плитка', 'Раскладка', 'Подрезки'];
 const SHAPES = [
   ['square', 'Квадрат', 'M4 4h26v18H4z'],
@@ -126,7 +128,7 @@ function draw() {
   if (S.step < 0) return;
   ctx = mainCtx;
   const r = size(), W = r.width, H0 = r.height;
-  const H = innerWidth < 900 ? Math.max(160, H0 - $('sheet').offsetHeight + 10) : H0;
+  const H = !sideMQ.matches ? Math.max(160, H0 - $('sheet').offsetHeight + 10) : H0;
   ctx.clearRect(0, 0, W, H0);
   const ink = css('--ink'), cob = '#1240e0', mut = css('--mut');
   ctx.lineJoin = 'round';
@@ -434,8 +436,8 @@ function tilePanel() {
     <div class="row"><button type="button" data-preset="heart">Сердечко</button><button type="button" data-preset="rhomb">Ромб</button><button type="button" data-preset="oct">Восьмиугольник</button></div>` : ''}`;
 }
 function layoutPanel() {
-  return `<div id="stats">${statsHtml()}</div>
-  <div class="row"><button type="button" class="pri" data-act="auto">✦ Автоподбор</button><button type="button" data-act="auto45">✦ С поворотом</button></div>
+  return `<div class="two"><div><div id="stats">${statsHtml()}</div>
+  <div class="row"><button type="button" class="pri" data-act="auto">✦ Автоподбор</button><button type="button" data-act="auto45">✦ С поворотом</button></div></div><div>
   <h3 class="sub">Поворот: <b id="rotv" style="color:var(--ink)">${fmt(S.grid.rot)}°</b></h3>
   <div class="row"><button type="button" data-rot="-45">↺ 45°</button><button type="button" data-rot="-1">↺ 1°</button><button type="button" data-rot="1">↻ 1°</button><button type="button" data-rot="45">↻ 45°</button></div>
   <input type="range" id="rot" min="-90" max="90" step="0.5" value="${S.grid.rot}" aria-label="Поворот">
@@ -443,7 +445,7 @@ function layoutPanel() {
   <p class="small">Сдвиг на 5 мм. Синий крестик — угол первой плитки.</p>
   <div class="row"><button type="button" data-nudge="-1,0">←</button><button type="button" data-nudge="0,-1">↑</button><button type="button" data-nudge="0,1">↓</button><button type="button" data-nudge="1,0">→</button></div>
   <div class="row"><button type="button" data-act="center">Плитка по центру</button><button type="button" data-act="corner">${S.mode === 'wall' ? 'От пола слева' : 'От угла A'}</button></div>
-  <p class="small" id="orig">${origText()}</p></details>`;
+  <p class="small" id="orig">${origText()}</p></details></div></div>`;
 }
 function origText() { const o = Geo.originInfo(room, S.grid); return `Начало сетки: от угла A ${Math.round(o.along)} мм вдоль стены AB и ${Math.round(o.off)} мм от неё.`; }
 function statsHtml() {
@@ -460,8 +462,8 @@ function resultPanel() {
   const cuts = !res.cuts.length ? '<p>Подрезок нет — все плитки целые.</p>' : all
     ? `<div class="cuts">${res.cuts.map(cutCard).join('')}</div>`
     : `<div class="car" id="car">${res.cuts.map(bigCard).join('')}</div><div class="row"><button type="button" data-nav="-1">‹ Предыдущая</button><button type="button" data-nav="1">Следующая ›</button></div>`;
-  return `<div class="seg" style="margin-top:0"><button type="button" data-view="one" class="${all ? '' : 'on'}">По одной</button><button type="button" data-view="all" class="${all ? 'on' : ''}">Все сразу</button></div>
-  ${cuts}
+  return `<div class="two"><div><div class="seg" style="margin-top:0"><button type="button" data-view="one" class="${all ? '' : 'on'}">По одной</button><button type="button" data-view="all" class="${all ? 'on' : ''}">Все сразу</button></div>
+  ${cuts}</div><div>
   <div class="stat" style="margin-top:12px"><div><b>${total}</b><span>плиток</span></div><div><b>${cutTiles}</b><span>резать</span></div><div><b id="doneN">${res.cuts.filter(c => S.done[c.n]).length}/${res.cuts.length}</b><span>вырезано</span></div></div>
   <details><summary>Материалы и стоимость</summary>
   <div id="matout">${matHtml()}</div>
@@ -469,7 +471,7 @@ function resultPanel() {
   <details><summary>Проект</summary>
   <label>Название<input id="pname" value="${esc(S.name)}" placeholder="Например, ванная"></label>
   <div class="row"><button type="button" data-act="copy">Скопировать список подрезок</button></div>
-  <p class="small">Площадь укладки ${fmt(res.roomArea / 1e6)} м². Оранжевые стороны — линии реза, размеры в мм.</p></details>`;
+  <p class="small">Площадь укладки ${fmt(res.roomArea / 1e6)} м². Оранжевые стороны — линии реза, размеры в мм.</p></details></div></div>`;
 }
 function matData() { return Geo.materials(res, effTile(), Object.fromEntries(Object.entries(S.mat).map(([k, v]) => [k, num0(v) || 0]))); }
 function matHtml() {
@@ -533,12 +535,12 @@ function homeHtml() {
   const cur = S.sketch ? `<button type="button" class="acc" data-act="resume" style="width:100%;margin-bottom:22px;min-height:58px">Продолжить текущий${S.name ? ': ' + esc(S.name) : ''}</button>` : '';
   const floorIco = '<svg viewBox="0 0 64 64" fill="none" stroke="#1240e0" stroke-width="3"><path d="M8 20 32 8l24 12-24 12z" fill="#c9d4ff"/><path d="M20 14l24 12M14 17l24 12M26 11l24 12M44 14 20 26M50 17 26 29M38 11 14 23"/><path d="M8 20v24l24 12 24-12V20M32 32v24"/></svg>';
   const wallIco = '<svg viewBox="0 0 64 64" fill="none" stroke="#1240e0" stroke-width="3"><rect x="8" y="8" width="48" height="48" fill="#c9d4ff"/><path d="M8 20h48M8 32h48M8 44h48M20 8v12M44 8v12M32 20v12M14 32v12M38 32v12M26 44v12M50 44v12"/><rect x="36" y="22" width="14" height="14" fill="#fff"/></svg>';
-  return `<h2>Новый проект</h2>
+  return `<div class="wrap"><div><h2>Новый проект</h2>
   <div class="big2"><button type="button" data-newmode="floor">${floorIco}Пол</button><button type="button" data-newmode="wall">${wallIco}Стена</button></div>
-  ${cur}
+  ${cur}</div><div>
   ${cloud ? `<h2>В облаке</h2>${cl || '<p class="small">Пока пусто. Сохранённые проекты появятся здесь и на других устройствах.</p>'}` : ''}
   <h2>На этом устройстве</h2>${lc || '<p class="small">Сохранённых проектов пока нет.</p>'}
-  <p class="small" style="margin-top:16px">${cloud ? 'Облако подключено: проекты доступны на любом устройстве.' : cloudState === 'wait' ? 'Подключаю облако…' : 'Облако недоступно: проекты хранятся на этом устройстве.'}</p>`;
+  <p class="small" style="margin-top:16px">${cloud ? 'Облако подключено: проекты доступны на любом устройстве.' : cloudState === 'wait' ? 'Подключаю облако…' : 'Облако недоступно: проекты хранятся на этом устройстве.'}</p></div></div>`;
 }
 function openState(st) { S = { ...fresh(), ...st }; S.tile = { ...fresh().tile, ...S.tile }; S.mat = { ...fresh().mat, ...S.mat }; S.obs = S.obs || []; S.done = S.done || {}; if (S.step < 0) S.step = 0; rebuildRoom(); computeLayout(); if (!canGo(S.step)) S.step = 0; store(); render(); toast('Проект открыт'); }
 
