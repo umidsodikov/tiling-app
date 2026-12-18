@@ -359,35 +359,50 @@
     return { full, cuts, counts, kinds: sh.kinds, tileArea: counts[0].area, roomArea };
   }
 
-  // Автоподбор: сдвиг сетки, при котором самая узкая подрезка максимальна
-  function autoFit(room, tile, grid, obstacles = [], rots = null) {
+  // Автоподбор. crit: 'small' — меньше мелких кусков, 'wide' — самая широкая подрезка, 'few' — меньше подрезок.
+  // sym: true — только симметричные положения (по центру плитка или шов).
+  function autoFit(room, tile, grid, obstacles = [], rots = null, crit = 'small', sym = false) {
     const sh = tileShapes(tile), P = sh.period, minDim = Math.min(+tile.w, tile.h ? +tile.h : +tile.w);
-    const cap = minDim / 2;
+    const cap = minDim / 2, smallLim = Math.max(50, minDim * 0.25);
     const score = g => {
       const r = layout(room, tile, g, obstacles, { fast: true });
       const mw = r.cuts.length ? Math.min(...r.cuts.map(c => c.minW)) : cap;
-      return Math.min(mw, cap) * 1000 - r.cuts.length;
+      const small = r.cuts.filter(c => c.minW < smallLim).length;
+      if (crit === 'few') return -r.cuts.length * 1000 + Math.min(mw, cap);
+      if (crit === 'wide') return Math.min(mw, cap) * 1000 - r.cuts.length;
+      return -small * 100000 + Math.min(mw, cap) * 10 - r.cuts.length;
     };
-    const c = centroid(room);
     let best = { s: -Infinity, g: grid };
     for (const rd of rots || [grid.rot]) {
-      const t = rad(rd), N = 12;
+      const t = rad(rd);
+      if (sym) {
+        for (const c of centerCands(room, tile, rd)) { const s = score(c); if (s > best.s) best = { s, g: c }; }
+        continue;
+      }
+      const c = centroid(room), N = 12;
       const cand = (dx, dy) => { const v = rot({ x: dx, y: dy }, t); return { ox: c.x + v.x, oy: c.y + v.y, rot: rd }; };
       let loc = { s: -Infinity, dx: 0, dy: 0 };
-      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-        const dx = P.x * i / N, dy = P.y * j / N, s = score(cand(dx, dy));
-        if (s > loc.s) loc = { s, dx, dy };
-      }
-      for (let step = 0; step < 2; step++) { // уточнение
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const dx = P.x * i / N, dy = P.y * j / N, s = score(cand(dx, dy)); if (s > loc.s) loc = { s, dx, dy }; }
+      for (let step = 0; step < 2; step++) {
         const sx = P.x / N / (step ? 8 : 3), sy = P.y / N / (step ? 8 : 3), b = { ...loc };
-        for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
-          const dx = b.dx + i * sx, dy = b.dy + j * sy, s = score(cand(dx, dy));
-          if (s > loc.s) loc = { s, dx, dy };
-        }
+        for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) { const dx = b.dx + i * sx, dy = b.dy + j * sy, s = score(cand(dx, dy)); if (s > loc.s) loc = { s, dx, dy }; }
       }
       if (loc.s > best.s) best = { s: loc.s, g: cand(loc.dx, loc.dy) };
     }
     return best.g;
+  }
+  // Положения сетки, при которых в центре помещения (по габаритам) стоит центр плитки или шов — по каждой оси отдельно
+  function centerCands(room, tile, rd, only) {
+    const t = rad(rd), bb = bbox(room.map(p => rot(p, -t))), cL = { x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2 };
+    const g = +tile.gap || 0, w = +tile.w, h = ['rect', 'brick', 'herring', 'pyth'].includes(tile.shape) ? +tile.h : +tile.w;
+    const ax = [['tile', w / 2], ['seam', w + g / 2]], ay = [['tile', h / 2], ['seam', h + g / 2]];
+    const out = [];
+    for (const [nx, dx] of ax) for (const [ny, dy] of ay) {
+      if (only && (only.x && only.x !== nx || only.y && only.y !== ny)) continue;
+      const o = rot({ x: cL.x - dx, y: cL.y - dy }, t);
+      out.push({ ox: o.x, oy: o.y, rot: rd, cx: nx, cy: ny });
+    }
+    return out;
   }
 
   // Расход материалов
@@ -405,6 +420,97 @@
     return { areaFloor, pieces, boxes, glue, glueBags, grout, groutPacks, cost };
   }
 
+  /*
+   Комната по замерам (решатель). sketch — форма-набросок, sides[i] — стена i→i+1 (мм),
+   diags — [{i,j,d}] диагонали между любыми углами (мм), right[i] — прямой угол в вершине i.
+   Возвращает {poly, warnings, closure (наибольшее расхождение, мм)}.
+  */
+  function solveRoom(sketch, sides, diags = [], right = []) {
+    const n = sketch.length, warnings = [];
+    // начальное приближение: углы из наброска, длины из замеров, невязка распределена
+    const turns = sketch.map((a, i) => { const b = sketch[(i + 1) % n]; return Math.atan2(b.y - a.y, b.x - a.x); });
+    const base = turns[0];
+    let g = [{ x: 0, y: 0 }];
+    for (let i = 0; i < n - 1; i++) { const t = turns[i] - base; g.push(add(g[i], { x: Math.cos(t) * sides[i], y: Math.sin(t) * sides[i] })); }
+    const tl = turns[n - 1] - base, end = add(g[n - 1], { x: Math.cos(tl) * sides[n - 1], y: Math.sin(tl) * sides[n - 1] });
+    const tot = sides.reduce((s, l) => s + l, 0); let acc = 0;
+    for (let i = 1; i < n; i++) { acc += sides[i - 1]; const f = acc / tot; g[i] = { x: g[i].x - end.x * f, y: g[i].y - end.y * f }; }
+    // переменные: x1, затем (x,y) для вершин 2..n-1; P0=(0,0), P1=(x1,0)
+    const unpack = v => { const P = [{ x: 0, y: 0 }, { x: v[0], y: 0 }]; for (let i = 2; i < n; i++) P.push({ x: v[1 + (i - 2) * 2], y: v[2 + (i - 2) * 2] }); return P; };
+    const a0 = Math.atan2(g[1].y, g[1].x), G = g.map(p => rot(p, -a0));
+    let v = [G[1].x]; for (let i = 2; i < n; i++) v.push(G[i].x, G[i].y);
+    const W = 1500; // вес прямого угла: 1° ≈ 26 мм
+    const resid = v => {
+      const P = unpack(v), r = [];
+      for (let i = 0; i < n; i++) r.push(dist(P[i], P[(i + 1) % n]) - sides[i]);
+      for (const d of diags) r.push(dist(P[d.i], P[d.j]) - d.d);
+      for (let i = 0; i < n; i++) if (right[i]) {
+        const a = sub(P[(i - 1 + n) % n], P[i]), b = sub(P[(i + 1) % n], P[i]);
+        r.push(W * dot(a, b) / ((len(a) * len(b)) || 1));
+      }
+      return r;
+    };
+    const m = v.length;
+    let lambda = 1e-3, r = resid(v), cost = r.reduce((s, x) => s + x * x, 0);
+    for (let it = 0; it < 200 && cost > 1e-6; it++) {
+      const J = r.map(() => new Array(m).fill(0));
+      for (let k = 0; k < m; k++) { const h = 1e-3, v2 = v.slice(); v2[k] += h; const r2 = resid(v2); for (let q = 0; q < r.length; q++) J[q][k] = (r2[q] - r[q]) / h; }
+      const A = Array.from({ length: m }, () => new Array(m).fill(0)), b = new Array(m).fill(0);
+      for (let q = 0; q < r.length; q++) for (let k = 0; k < m; k++) { b[k] -= J[q][k] * r[q]; for (let l = 0; l < m; l++) A[k][l] += J[q][k] * J[q][l]; }
+      let improved = false;
+      for (let tries = 0; tries < 10; tries++) {
+        const M = A.map((row, k) => row.map((x, l) => x + (k === l ? lambda * (A[k][k] + 1e-6) : 0)));
+        const dx = gauss(M, b.slice()); if (!dx) { lambda *= 10; continue; }
+        const v2 = v.map((x, k) => x + dx[k]), r2 = resid(v2), c2 = r2.reduce((s, x) => s + x * x, 0);
+        if (c2 < cost && isFinite(c2)) { v = v2; r = r2; const done = cost - c2 < 1e-9 * cost; cost = c2; lambda = Math.max(1e-9, lambda / 5); improved = !done; break; }
+        lambda *= 10;
+      }
+      if (!improved) break;
+    }
+    const P = unpack(v);
+    let worst = 0; // суммарное расхождение длин (мм)
+    for (let i = 0; i < n; i++) worst += Math.abs(dist(P[i], P[(i + 1) % n]) - sides[i]);
+    for (const d of diags) worst += Math.abs(dist(P[d.i], P[d.j]) - d.d);
+    const angErr = [];
+    for (let i = 0; i < n; i++) if (right[i]) {
+      const a = sub(P[(i - 1 + n) % n], P[i]), b = sub(P[(i + 1) % n], P[i]);
+      const deg = Math.abs(Math.acos(Math.max(-1, Math.min(1, dot(a, b) / ((len(a) * len(b)) || 1)))) * 180 / Math.PI - 90);
+      if (deg > 0.5) angErr.push(String.fromCharCode(65 + i));
+    }
+    if (worst > 15) warnings.push(`Замеры не сходятся примерно на ${Math.round(worst / 10)} см. Проверьте длины стен${angErr.length ? ` или снимите «прямой угол» у ${angErr.join(', ')}` : ''}.`);
+    // ориентация как в наброске
+    if (Math.sign(area(P)) !== Math.sign(area(sketch)) && Math.abs(area(P)) > 1) warnings.push('Форма вывернулась: проверьте замеры');
+    // сколько ограничений не хватает
+    const dof = 2 * n - 3, cons = n + diags.length + right.filter(Boolean).length;
+    return { poly: P, warnings, closure: worst, under: Math.max(0, dof - cons) };
+  }
+  function gauss(A, b) {
+    const n = b.length;
+    for (let c = 0; c < n; c++) {
+      let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+      if (Math.abs(A[p][c]) < 1e-12) return null;
+      [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+      for (let r = c + 1; r < n; r++) { const f = A[r][c] / A[c][c]; if (!f) continue; for (let k = c; k < n; k++) A[r][k] -= f * A[c][k]; b[r] -= f * b[c]; }
+    }
+    const x = new Array(n);
+    for (let r = n - 1; r >= 0; r--) { let s = b[r]; for (let k = r + 1; k < n; k++) s -= A[r][k] * x[k]; x[r] = s / A[r][r]; }
+    return x;
+  }
+  // Прямые ли углы в наброске (±12°)
+  function sketchRight(sk) {
+    const n = sk.length;
+    return sk.map((p, i) => { const a = sub(sk[(i - 1 + n) % n], p), b = sub(sk[(i + 1) % n], p); const c = dot(a, b) / ((len(a) * len(b)) || 1); return Math.abs(c) < Math.sin(rad(12)); });
+  }
+  // Диагональ лежит внутри помещения?
+  function diagInside(poly, i, j) {
+    const n = poly.length, a = poly[i], b = poly[j];
+    const segX = (p, q, r, s) => { const d1 = cross(sub(q, p), sub(r, p)), d2 = cross(sub(q, p), sub(s, p)), d3 = cross(sub(s, r), sub(p, r)), d4 = cross(sub(s, r), sub(q, r)); return d1 * d2 < 0 && d3 * d4 < 0; };
+    for (let k = 0; k < n; k++) { const k2 = (k + 1) % n; if (k === i || k === j || k2 === i || k2 === j) continue; if (segX(a, b, poly[k], poly[k2])) return false; }
+    const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    let c = false; for (let k = 0, l = n - 1; k < n; l = k++) { const p = poly[k], q = poly[l]; if ((p.y > m.y) !== (q.y > m.y) && m.x < (q.x - p.x) * (m.y - p.y) / (q.y - p.y) + p.x) c = !c; }
+    return c;
+  }
+
   // Где лежит начало сетки относительно угла A и стены AB
   function originInfo(room, grid) {
     const A = room[0], B = room[1], u = sub(B, A), L = len(u) || 1, e = { x: u.x / L, y: u.y / L };
@@ -412,7 +518,7 @@
     return { along: dot(d, e), off: cross(e, d) };
   }
 
-  const Geo = { autoFit, materials, isConvex, rdp, sketchToPolygon, straighten, buildRoom, tileShapes, clip, cleanPoly, layout, area, centroid, bbox, rot, dist, minWidth, originInfo };
+  const Geo = { solveRoom, sketchRight, diagInside, centerCands, autoFit, materials, isConvex, rdp, sketchToPolygon, straighten, buildRoom, tileShapes, clip, cleanPoly, layout, area, centroid, bbox, rot, dist, minWidth, originInfo };
   if (typeof module !== 'undefined' && module.exports) module.exports = Geo;
   root.Geo = Geo;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
