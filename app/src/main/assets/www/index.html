@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Раскладка плитки</title>
+<meta name="claude:search" content="Приложение для раскладки плитки на пол и стены: нарисуйте форму комнаты пальцем, введите реальные размеры стен и диагоналей в сантиметрах, выберите форму и размер плитки и шов в миллиметрах. Сетку можно двигать и вращать над комнатой, после чего приложение нумерует подрезки по краям и показывает размеры каждой. Есть ёлочка, разбежка, своя форма плитки, препятствия, автоподбор, расчёт материалов и PDF. Tile layout planner, floor tiling calculator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0b0d14,#e8ebf5);--mut:light-dark(#5a6275,#98a0b5);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#d3daf0,#28304a);--cob:#1240e0;--acc:#f05a1a;--ok:#0f9d58}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column}
+header{background:var(--cob);color:#fff;padding:10px 14px 0}
+h1{font:600 22px/1.1 "Space Grotesk",Inter,sans-serif;margin:0 0 8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1 button{font:500 14px Inter,sans-serif}
+nav{display:flex;gap:2px;overflow-x:auto}
+nav button{flex:1 0 auto;background:transparent;color:#c9d4ff;border:0;border-bottom:3px solid transparent;padding:8px 10px;font:500 14px Inter,sans-serif;border-radius:0;min-height:44px}
+nav button.on{color:#fff;border-bottom-color:#fff}
+nav button:disabled{opacity:.4}
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(300px,1fr) auto;min-height:0}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) 380px;grid-template-rows:minmax(0,1fr)}#panel{border-left:1px solid var(--line);border-top:0!important;max-height:none!important}}
+#stage{position:relative;background:var(--zone);touch-action:none;min-height:300px}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#hint{position:absolute;left:12px;right:12px;top:10px;font-size:14px;color:var(--mut);pointer-events:none}
+#panel{padding:14px;border-top:1px solid var(--line);overflow-y:auto;max-height:52vh}
+h2{font:600 18px/1.2 "Space Grotesk",Inter,sans-serif;margin:0 0 10px}
+p{margin:0 0 10px}
+.small{font-size:13px;color:var(--mut)}
+button{font:500 15px Inter,sans-serif;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.pri{background:var(--cob);border-color:var(--cob);color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.row>button{flex:1 1 auto}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+label{display:block;font-size:13px;color:var(--mut)}
+label input,label select{display:block;width:100%;margin-top:3px}
+input,select{font:16px Inter,sans-serif;min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+input[type=checkbox]{min-height:0;width:22px;height:22px;display:inline-block;vertical-align:middle;margin:0 8px 0 0}
+input[type=range]{width:100%;padding:0}
+.shapes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.shapes button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px;font-size:13px;min-height:64px}
+.shapes button.on{border-color:var(--cob);background:var(--zone);box-shadow:inset 0 0 0 1px var(--cob)}
+.shapes svg{width:34px;height:26px}
+.stat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.stat div{background:var(--zone);padding:8px;border-radius:8px}
+.stat b{display:block;font:600 22px/1.1 "Space Grotesk",Inter,sans-serif}
+.stat span{font-size:12px;color:var(--mut)}
+.warn{color:var(--acc);font-weight:500}
+.cuts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.cut{border:1px solid var(--line);border-radius:8px;padding:6px;background:var(--bg)}
+.cut.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.cut h3{margin:0;font:600 16px "Space Grotesk",Inter,sans-serif;display:flex;justify-content:space-between}
+.cut h3 span{font:400 12px Inter,sans-serif;color:var(--mut)}
+.cut svg{width:100%;height:130px;display:block}
+.cut li{font-size:13px}
+.proj{display:flex;gap:8px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0}
+.obs{border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0}
+.obh{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.shapes{grid-template-columns:repeat(3,minmax(0,1fr))}
+table.mt{width:100%;border-collapse:collapse;margin:10px 0}table.mt td{padding:6px 4px;border-bottom:1px solid var(--line)}table.mt td:last-child{text-align:right}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+@media(prefers-reduced-motion:reduce){.obs{border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0}
+.obh{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.shapes{grid-template-columns:repeat(3,minmax(0,1fr))}
+table.mt{width:100%;border-collapse:collapse;margin:10px 0}table.mt td{padding:6px 4px;border-bottom:1px solid var(--line)}table.mt td:last-child{text-align:right}
+#toast{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Раскладка плитки <button id="btnProjects" type="button">Проекты</button></h1>
+  <nav id="tabs"></nav>
+</header>
+<main>
+  <div id="stage"><canvas id="cv"></canvas><div id="hint"></div></div>
+  <section id="panel"></section>
+</main>
+<div id="toast"></div>
+<script src="polygon-clipping.min.js"></script>
+<script src="jspdf.min.js" defer></script>
+<script src="geo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
