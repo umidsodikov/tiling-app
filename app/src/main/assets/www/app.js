@@ -156,7 +156,7 @@ function draw() {
   }
   if (S.step === 1) {
     const poly = room || S.sketch; if (!poly) return;
-    hint.textContent = room ? 'Нажмите на стену, чтобы изменить размер' : 'Нажмите на стену и введите длину';
+    hint.textContent = room ? 'Нажмите на размер, чтобы изменить его' : 'Нажмите на «? см», чтобы ввести длину';
     view = fit(poly, W, H);
     const n = poly.length;
     if (S.mode === 'floor') {
@@ -223,7 +223,9 @@ function label(t, x, y, color, bold) {
   ctx.fillStyle = css('--bg'); ctx.fillRect(x - w / 2, y - 10, w, 20);
   ctx.fillStyle = color; ctx.fillText(t, x, y);
 }
+let chipHits = [];
 function drawRoomOutline(poly, sides, cob, ink, big) {
+  chipHits = [];
   path(poly); ctx.fillStyle = 'rgba(18,64,224,.08)'; ctx.fill(); ctx.strokeStyle = cob; ctx.lineWidth = 4; ctx.stroke();
   const c = sc(Geo.centroid(poly));
   poly.forEach((p, i) => {
@@ -233,7 +235,7 @@ function drawRoomOutline(poly, sides, cob, ink, big) {
     if (!sides) { label(letter(i) + letter((i + 1) % poly.length), m.x, m.y, cob, false); return; }
     const v = num(sides[i]);
     if (S.mode === 'wall' && i > 1) return;
-    chip(v ? fmt(v) + ' см' : '? см', m.x, m.y, v ? cob : '#f05a1a');
+    const cw = chip(v ? fmt(v) + ' см' : '? см', m.x, m.y, v ? cob : '#f05a1a'); chipHits.push({ x: m.x, y: m.y, w: cw, kind: 'side', i });
   });
 }
 function chip(t, x, y, color) {
@@ -241,6 +243,7 @@ function chip(t, x, y, color) {
   const w = ctx.measureText(t).width + 22, h = 34;
   ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - w / 2, y - h / 2, w, h, 17) : ctx.rect(x - w / 2, y - h / 2, w, h); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.fillText(t, x, y + 1);
+  return w;
 }
 
 // ---------- касания ----------
@@ -266,7 +269,7 @@ stage.addEventListener('pointerdown', e => {
 stage.addEventListener('pointermove', e => {
   if (!ptrs.has(e.pointerId)) return;
   const p = localPt(e); ptrs.set(e.pointerId, p);
-  if (tap && Math.hypot(p.x - tap.p.x, p.y - tap.p.y) > 8) tap.moved = true;
+  if (tap && Math.hypot(p.x - tap.p.x, p.y - tap.p.y) > (S.step === 1 ? 16 : 8)) tap.moved = true;
   if (gest && ptrs.size === 2) {
     const [a, b] = [...ptrs.values()];
     const d0 = Math.hypot(gest.b.x - gest.a.x, gest.b.y - gest.a.y) || 1, d1 = Math.hypot(b.x - a.x, b.y - a.y);
@@ -905,6 +908,8 @@ function hitMeasure(p) {
   const poly = room || S.sketch; if (!poly || !view) return null;
   const n = poly.length, segD = (q, a, b) => { const A = sc(a), B = sc(b), dx = B.x - A.x, dy = B.y - A.y, L = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((q.x - A.x) * dx + (q.y - A.y) * dy) / L)); return Math.hypot(q.x - A.x - t * dx, q.y - A.y - t * dy); };
   let best = null;
+  for (const c of chipHits) { const dx = Math.max(0, Math.abs(p.x - c.x) - c.w / 2), dy = Math.max(0, Math.abs(p.y - c.y) - 17), d = Math.hypot(dx, dy); if (d < 12 && (!best || d < best.d)) best = { d, kind: c.kind, i: c.i }; }
+  if (best) return best;
   poly.forEach((a, i) => { if (S.mode === 'wall' && i > 1) return; const d = segD(p, a, poly[(i + 1) % n]); if (d < 30 && (!best || d < best.d)) best = { d, kind: 'side', i }; });
   if (best) return best;
   if (S.mode === 'floor') {
