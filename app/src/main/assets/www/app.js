@@ -16,7 +16,7 @@ const SHAPES = [
   ['tri', 'Треугольник', 'M17 2l14 22H3z'],
   ['custom', 'Своя форма', 'M17 24C5 15 2 10 6 5c4-4 9-1 11 3 2-4 7-7 11-3 4 5 1 10-11 19z'],
 ];
-const OBS = { floor: [['rect', 'Колонна / короб'], ['rect', 'Ванна / поддон'], ['circle', 'Труба']], wall: [['rect', 'Окно'], ['rect', 'Дверь'], ['rect', 'Розетка'], ['circle', 'Труба']] };
+const OBS = { floor: [['door', 'Дверь'], ['rect', 'Колонна / короб'], ['rect', 'Ванна / поддон'], ['circle', 'Труба']], wall: [['rect', 'Окно'], ['rect', 'Дверь'], ['rect', 'Розетка'], ['circle', 'Труба']] };
 const dark = () => false; // светлая тема всегда: читается на солнце
 const PAL = { '--bg': ['#ffffff', '#0a0d18'], '--ink': ['#0b0d14', '#e8ebf5'], '--mut': ['#5a6275', '#98a0b5'] };
 let forceLight = false;
@@ -35,7 +35,7 @@ const PRESETS = {
 let S;
 const fresh = () => ({ step: -1, mode: 'floor', done: {}, doneSig: '', cview: 'one', crit: 'small', sym: false, right: null, sketch: null, sides: [], diags: {}, obs: [], tile: { shape: 'square', w: 600, h: 300, gap: 2, parquet: false, offset: 0.5, custom: null }, grid: null, name: '', sel: null, id: null,
   mat: { reserve: 10, perBox: 4, boxPrice: '', glueRate: 5, glueBag: 25, gluePrice: '', thick: 9, groutPack: 2, groutPrice: '' } });
-let stroke = null, tStroke = null, room = null, roomInfo = null, res = null, view = null, drag = null;
+let stroke = null, tStroke = null, room = null, floor = null, roomInfo = null, res = null, view = null, drag = null;
 let db = null, uid = null, cloud = null, cloudState = 'wait', dl = null;
 
 function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('show'), 2600); }
@@ -62,10 +62,34 @@ function rebuildRoom() {
   room = roomInfo.poly;
   if (Geo.area(room) === 0) room = null;
 }
+function doorPolys() {
+  if (!room || S.mode !== 'floor') return [];
+  const n = room.length, sg = Math.sign(Geo.area(room)) || 1;
+  return S.obs.map(o => {
+    if (o.type !== 'door') return null;
+    const i = +o.wall || 0, w = num(o.w), d = num(o.h), x = num0(o.x);
+    if (i >= n || !w || !d || x == null) return null;
+    const a = room[i], b = room[(i + 1) % n], L = Math.hypot(b.x - a.x, b.y - a.y) || 1, u = { x: (b.x - a.x) / L, y: (b.y - a.y) / L };
+    const nr = { x: u.y * sg, y: -u.x * sg }, t0 = Math.max(0, x * 10), t1 = Math.min(L, x * 10 + w * 10);
+    if (t1 - t0 < 1) return null;
+    const P = (t, k) => ({ x: a.x + u.x * t + nr.x * k, y: a.y + u.y * t + nr.y * k });
+    return [P(t0, -1), P(t1, -1), P(t1, d * 10), P(t0, d * 10)];
+  }).filter(Boolean);
+}
+function rebuildFloor() {
+  floor = room;
+  const ds = doorPolys(); if (!room || !ds.length || !window.polygonClipping) return;
+  try {
+    const u = polygonClipping.union([room.map(p => [p.x, p.y])], ...ds.map(d => [d.map(p => [p.x, p.y])]));
+    const best = u.map(pg => pg[0]).sort((A, B) => Math.abs(Geo.area(B.map(([x, y]) => ({ x, y })))) - Math.abs(Geo.area(A.map(([x, y]) => ({ x, y })))))[0];
+    if (best) { let pts = best.slice(0, -1).map(([x, y]) => ({ x, y })); if (Math.sign(Geo.area(pts)) !== Math.sign(Geo.area(room))) pts.reverse(); floor = pts; }
+  } catch (e) { console.error(e); }
+}
 function obsPolys() {
   if (!room) return [];
   const dir = Math.sign(Geo.centroid(room).y) || 1, H = S.mode === 'wall' ? room[2].y : 0;
   return S.obs.map(o => {
+    if (o.type === 'door') return null;
     const w = num(o.w), h = o.type === 'circle' ? w : num(o.h), x = num0(o.x), y = num0(o.y);
     if (!w || !h || x == null || y == null) return null;
     const X = x * 10, W = w * 10, Hh = h * 10;
@@ -76,9 +100,10 @@ function obsPolys() {
 }
 function computeLayout() {
   res = null;
+  rebuildFloor();
   if (!room || !tileValid()) return;
   if (!S.grid) resetGrid('corner');
-  try { res = Geo.layout(room, effTile(), S.grid, obsPolys()); } catch (e) { console.error(e); }
+  try { res = Geo.layout(floor, effTile(), S.grid, obsPolys()); } catch (e) { console.error(e); }
 }
 function effTile() { const t = S.tile; return { shape: t.shape, w: +num(t.w), h: +num(t.h), gap: t.parquet ? 0 : (num0(t.gap) || 0), offset: +t.offset, custom: t.custom, parquet: t.parquet }; }
 function tileValid() {
@@ -169,6 +194,7 @@ function draw() {
     }
     drawRoomOutline(poly, S.mode === 'wall' ? [S.sides[0], S.sides[1], S.sides[0], S.sides[1]] : S.sides, cob, ink, true);
     obsPolys().forEach(hatch);
+    doorPolys().forEach(d => { path(d); ctx.fillStyle = 'rgba(12,138,76,.18)'; ctx.fill(); ctx.strokeStyle = '#0c8a4c'; ctx.lineWidth = 2; ctx.stroke(); const c = sc(Geo.centroid(d)), rc = sc(Geo.centroid(poly)), L = Math.hypot(c.x - rc.x, c.y - rc.y) || 1; label('дверь', c.x + (c.x - rc.x) / L * 20, c.y + (c.y - rc.y) / L * 20, '#0c8a4c', true); });
     return;
   }
   if (S.step === 2) {
@@ -184,14 +210,15 @@ function draw() {
   }
   if (!room || !res) { hint.textContent = 'Сначала заполните замеры и плитку'; return; }
   hint.textContent = S.step === 3 ? 'Тяните сетку пальцем, крутите двумя' : 'Нажмите на номер подрезки';
-  const base = fit(room, W, H);
+  const base = fit(floor || room, W, H);
   view = { s: base.s * zv.k, tx: base.tx * zv.k + zv.x, ty: base.ty * zv.k + zv.y };
   drawScene(S.step === 4);
 }
 function drawScene(numbers) {
   const ink = css('--ink'), cob = '#1240e0', acc = '#f05a1a';
-  path(room); ctx.fillStyle = css('--bg'); ctx.fill();
-  ctx.save(); path(room); ctx.clip();
+  const fl = floor || room;
+  path(fl); ctx.fillStyle = css('--bg'); ctx.fill();
+  ctx.save(); path(fl); ctx.clip();
   ctx.fillStyle = 'rgba(120,130,150,.45)'; ctx.fillRect(-1e5, -1e5, 2e5, 2e5);
   res.full.forEach(tl => { path(tl.p); ctx.fillStyle = tl.k ? 'rgba(18,64,224,.30)' : 'rgba(18,64,224,.16)'; ctx.fill(); ctx.strokeStyle = 'rgba(18,64,224,.5)'; ctx.lineWidth = 1; ctx.stroke(); });
   res.cuts.forEach(c => {
@@ -203,6 +230,7 @@ function drawScene(numbers) {
   ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(240,90,26,.45)'; ctx.lineWidth = 1;
   res.cuts.forEach(c => { path(c.tileWorld); ctx.stroke(); }); ctx.setLineDash([]);
   path(room); ctx.strokeStyle = ink; ctx.lineWidth = 3; ctx.stroke();
+  doorPolys().forEach(d => { ctx.fillStyle = 'rgba(240,248,255,.0)'; path(d); ctx.setLineDash([5, 4]); ctx.strokeStyle = ink; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]); });
   room.forEach((p, i) => { const q = sc(p); label(letter(i), q.x, q.y, ink, true); });
   const o = sc({ x: S.grid.ox, y: S.grid.oy });
   ctx.strokeStyle = cob; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(o.x, o.y, 7, 0, 7); ctx.moveTo(o.x - 12, o.y); ctx.lineTo(o.x + 12, o.y); ctx.moveTo(o.x, o.y - 12); ctx.lineTo(o.x, o.y + 12); ctx.stroke();
@@ -394,7 +422,7 @@ function go(i) {
   if (i >= 3) {
     if (!S.grid && room && tileValid()) {
       resetGrid('corner');
-      try { S.grid = Geo.autoFit(room, effTile(), S.grid, obsPolys(), [S.grid.rot]); toast('Сетка подобрана автоматически'); } catch (e) {}
+      try { S.grid = Geo.autoFit(floor || room, effTile(), S.grid, obsPolys(), [S.grid.rot]); toast('Сетка подобрана автоматически'); } catch (e) {}
     }
     computeLayout();
   }
@@ -486,12 +514,19 @@ function measurePanel() {
   ${corners}
   ${diags ? `<h3 class="sub">Диагонали — по желанию, только те, что можно измерить</h3><div class="grid2">${diags}</div>` : ''}
   <div id="mwarn">${measureWarn()}</div>
-  <h3 class="sub">${wall ? 'Окна, двери, розетки' : 'Колонны, ванна, трубы'}</h3>
+  <h3 class="sub">${wall ? 'Окна, двери, розетки' : 'Двери, колонны, ванна, трубы'}</h3>
   <div id="obsList">${S.obs.map(obsRow).join('')}</div>
   <div class="row">${OBS[S.mode].map(([t, nm], i) => `<button type="button" data-addobs="${i}">+ ${nm}</button>`).join('')}</div>
   <p class="small">${wall ? 'Отступ слева — от левого края стены, снизу — от пола.' : '«Вдоль AB» — от угла A по стене AB, «от стены AB» — вглубь комнаты.'}</p>`;
 }
 function obsRow(o, i) {
+  if (o.type === 'door') {
+    const n = (room || S.sketch || []).length, f = (k, l) => `<label>${l}<input id="ob${i}${k}" inputmode="decimal" data-ob="${i}" data-k="${k}" value="${esc(o[k] ?? '')}"></label>`;
+    const ws = Array.from({ length: n }, (_, j) => `<button type="button" data-doorwall="${i}" data-j="${j}" class="${(+o.wall || 0) === j ? 'on' : ''}">${letter(j)}${letter((j + 1) % n)}</button>`).join('');
+    return `<div class="obs"><div class="obh"><b>${esc(o.name)}</b><button type="button" data-delobs="${i}">Убрать</button></div>
+    <p class="small">В какой стене</p><div class="seg">${ws}</div><div class="grid2">
+    ${f('w', 'Ширина проёма, см')}${f('h', 'Толщина стены, см')}${f('x', 'От угла ' + letter(+o.wall || 0) + ', см')}</div></div>`;
+  }
   const wall = S.mode === 'wall', c = o.type === 'circle';
   const f = (k, l) => `<label>${l}<input id="ob${i}${k}" inputmode="decimal" data-ob="${i}" data-k="${k}" value="${esc(o[k] ?? '')}"></label>`;
   return `<div class="obs"><div class="obh"><b>${esc(o.name)}</b><button type="button" data-delobs="${i}">Убрать</button></div><div class="grid2">
@@ -502,7 +537,7 @@ function measureWarn() {
   if (!roomInfo) return '';
   const w = roomInfo.warnings.map(t => `<p class="warn">${esc(t)}</p>`);
   if (S.mode === 'floor' && roomInfo.under > 0) w.push(`<p class="warn">Форма определена не полностью: отметьте прямые углы или введите диагональ. Пока углы взяты с рисунка.</p>`);
-  if (room) w.push(`<p class="small">Площадь: ${fmt(Math.abs(Geo.area(room)) / 1e6)} м²</p>`);
+  if (room) { rebuildFloor(); w.push(`<p class="small">Площадь: ${fmt(Math.abs(Geo.area(floor || room)) / 1e6)} м²${floor !== room ? ' (с дверными проёмами)' : ''}</p>`); }
   return w.join('');
 }
 function rightArr() { return S.right && S.right.length === S.sketch.length ? S.right : Geo.sketchRight(S.sketch); }
@@ -719,7 +754,7 @@ function buildPdf() {
   c2.fillStyle = '#1240e0'; c2.fillRect(0, 0, PW, 110);
   c2.fillStyle = '#fff'; c2.font = '600 44px "Space Grotesk",Inter,sans-serif'; c2.textBaseline = 'middle'; c2.textAlign = 'left';
   c2.fillText('Раскладка плитки' + (S.name ? ' — ' + S.name : ''), 50, 55);
-  forceLight = true; ctx = c2; const keep = view; view = fit(room, PW, 1000, 70); view.ty += 110;
+  forceLight = true; ctx = c2; const keep = view; view = fit(floor || room, PW, 1000, 70); view.ty += 110;
   const selKeep = S.sel; S.sel = null;
   try { drawScene(true); } finally { S.sel = selKeep; view = keep; ctx = mainCtx; forceLight = false; }
   const r = matData(), cutTiles = res.counts.reduce((s, c) => s + c.cut, 0), t = effTile();
@@ -783,7 +818,8 @@ document.addEventListener('click', e => {
   if (d.shape) { S.tile.shape = d.shape; if (d.shape === 'brick' && !(+S.tile.offset > 0)) S.tile.offset = 0.5; if (d.shape === 'custom') { S.tile.offset = 0; if (!S.tile.custom) S.tile.custom = PRESETS.heart; } S.grid = null; store(); return render(); }
   if (d.preset) return setCustom(PRESETS[d.preset]);
   if (d.offset) { S.tile.offset = +d.offset; store(); return render(); }
-  if (d.addobs != null) { const [type, name] = OBS[S.mode][+d.addobs]; S.obs.push({ type, name, w: type === 'circle' ? 11 : name === 'Розетка' ? 7 : '', h: name === 'Розетка' ? 7 : '', x: '', y: '' }); store(); return render(); }
+  if (d.addobs != null) { const [type, name] = OBS[S.mode][+d.addobs]; S.obs.push(type === 'door' ? { type, name, wall: 0, w: 80, h: 10, x: '' } : { type, name, w: type === 'circle' ? 11 : name === 'Розетка' ? 7 : '', h: name === 'Розетка' ? 7 : '', x: '', y: '' }); store(); return render(); }
+  if (d.doorwall != null) { S.obs[+d.doorwall].wall = +d.j; store(); return render(); }
   if (d.delobs != null) { S.obs.splice(+d.delobs, 1); store(); return render(); }
   if (d.rot) { rotateGrid(Math.max(-90, Math.min(90, S.grid.rot + +d.rot))); computeLayout(); store(); return render(); }
   if (d.nudge) { const [x, y] = d.nudge.split(',').map(Number); S.grid.ox += x * 5; S.grid.oy += y * 5; computeLayout(); store(); draw(); return updateStats(); }
@@ -811,7 +847,7 @@ document.addEventListener('click', e => {
     b.textContent = 'Подбираю…'; b.disabled = true;
     setTimeout(() => {
       const rots = a === 'auto' ? [S.grid.rot] : S.sym ? [0, 45, 90] : [0, 15, 30, 45, 60, 75, 90, -15, -30, -45, -60, -75];
-      S.grid = Geo.autoFit(room, effTile(), S.grid, obsPolys(), rots, S.crit, S.sym && symOk());
+      S.grid = Geo.autoFit(floor || room, effTile(), S.grid, obsPolys(), rots, S.crit, S.sym && symOk());
       computeLayout(); store(); render();
       const small = res.cuts.filter(c => c.minW < Math.max(50, Math.min(effTile().w, effTile().h || effTile().w) * 0.25)).length;
       toast(`Готово: мелких кусков ${small}, самая узкая ${res.cuts.length ? Math.round(Math.min(...res.cuts.map(c => c.minW))) : '—'} мм`);
