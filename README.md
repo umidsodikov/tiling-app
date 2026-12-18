@@ -4,8 +4,8 @@
 Проекты хранятся на телефоне, PDF сохраняется в папку «Загрузки».
 
 ## Сборка APK
-- Автоматически: загрузите эту папку в репозиторий GitHub. Workflow `Build APK` соберёт `app-debug.apk`
-  (вкладка Actions → последний запуск → Artifacts).
+- Автоматически: при каждом изменении GitHub собирает APK и выкладывает его в Releases:
+  https://github.com/umidsodikov/tiling-app/releases/latest/download/tiling-app.apk
 - Вручную: откройте папку в Android Studio и нажмите Run.
 
 ## Обновление
