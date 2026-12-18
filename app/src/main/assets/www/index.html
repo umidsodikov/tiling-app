@@ -6,79 +6,133 @@
 <title>Раскладка плитки</title>
 <meta name="claude:search" content="Приложение для раскладки плитки на пол и стены: нарисуйте форму комнаты пальцем, введите реальные размеры стен и диагоналей в сантиметрах, выберите форму и размер плитки и шов в миллиметрах. Сетку можно двигать и вращать над комнатой, после чего приложение нумерует подрезки по краям и показывает размеры каждой. Есть ёлочка, разбежка, своя форма плитки, препятствия, автоподбор, расчёт материалов и PDF. Tile layout planner, floor tiling calculator.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0b0d14,#e8ebf5);--mut:light-dark(#5a6275,#98a0b5);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#d3daf0,#28304a);--cob:#1240e0;--acc:#f05a1a;--ok:#0f9d58}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
+:root{color-scheme:light;--bg:#fff;--ink:#0b0d14;--mut:#4d5568;--zone:#eef2ff;--line:#cfd6ec;--cob:#1240e0;--acc:#f05a1a;--ok:#0c8a4c}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column}
-header{background:var(--cob);color:#fff;padding:10px 14px 0}
-h1{font:600 22px/1.1 "Space Grotesk",Inter,sans-serif;margin:0 0 8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
-h1 button{font:500 14px Inter,sans-serif}
-nav{display:flex;gap:2px;overflow-x:auto}
-nav button{flex:1 0 auto;background:transparent;color:#c9d4ff;border:0;border-bottom:3px solid transparent;padding:8px 10px;font:500 14px Inter,sans-serif;border-radius:0;min-height:44px}
-nav button.on{color:#fff;border-bottom-color:#fff}
-nav button:disabled{opacity:.4}
-main{flex:1;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(300px,1fr) auto;min-height:0}
-@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) 380px;grid-template-rows:minmax(0,1fr)}#panel{border-left:1px solid var(--line);border-top:0!important;max-height:none!important}}
-#stage{position:relative;background:var(--zone);touch-action:none;min-height:300px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 Inter,system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column}
+header{background:var(--cob);color:#fff;display:flex;align-items:center;gap:6px;padding:6px 8px;min-height:60px}
+header h1{flex:1;margin:0;font:700 20px/1.1 "Space Grotesk",Inter,sans-serif}
+header h1 small{display:block;font:500 13px Inter,sans-serif;color:#c9d4ff;margin-top:2px}
+header button{background:transparent;border:0;color:#fff;min-width:48px;min-height:48px;font-size:26px;padding:0 8px;border-radius:10px}
+header button:active{background:rgba(255,255,255,.15)}
+#prog{display:flex;gap:4px;background:var(--cob);padding:0 12px 8px}
+#prog i{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.3)}
+#prog i.on{background:#fff}
+main{flex:1;position:relative;min-height:0;display:grid;grid-template-columns:minmax(0,1fr)}
+#stage{position:absolute;inset:0;background:var(--zone);touch-action:none}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-#hint{position:absolute;left:12px;right:12px;top:10px;font-size:14px;color:var(--mut);pointer-events:none}
-#panel{padding:14px;border-top:1px solid var(--line);overflow-y:auto;max-height:52vh}
-h2{font:600 18px/1.2 "Space Grotesk",Inter,sans-serif;margin:0 0 10px}
+#hint{position:absolute;left:12px;right:12px;top:10px;font:600 15px Inter,sans-serif;color:var(--ink);pointer-events:none;text-shadow:0 0 6px #fff,0 0 6px #fff}
+#sheet{position:absolute;left:0;right:0;bottom:0;background:var(--bg);border-radius:18px 18px 0 0;box-shadow:0 -6px 24px rgba(11,13,20,.18);display:flex;flex-direction:column;max-height:46%;transition:max-height .25s}
+#sheet.big{max-height:88%}
+#sheet.small{max-height:64px}
+#sheet.mid{max-height:66%}
+#grab{border:0;background:transparent;min-height:28px;width:100%;display:flex;justify-content:center;align-items:center;padding:0}
+#grab::before{content:"";width:48px;height:5px;border-radius:3px;background:var(--line)}
+#panel{padding:0 16px 16px;overflow-y:auto;flex:1}
+@media(min-width:900px){#stage{right:420px}#sheet{left:auto;width:420px;top:0;max-height:none!important;border-radius:0;box-shadow:-1px 0 0 var(--line)}#grab{display:none}#panel{padding-top:14px}}
+footer{padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line);display:flex;gap:10px}
+footer button{flex:1;min-height:56px;font-size:18px;font-weight:600}
+#home{position:absolute;inset:0;background:var(--bg);overflow-y:auto;padding:18px 16px 30px;z-index:5}
+#home h2{font:700 24px/1.15 "Space Grotesk",Inter,sans-serif;margin:4px 0 14px}
+.big2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:22px}
+.big2 button{min-height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font:700 20px Inter,sans-serif;border:2px solid var(--line);border-radius:16px;background:var(--zone)}
+.big2 button svg{width:64px;height:64px}
+.big2 button:active{border-color:var(--cob)}
+h2{font:700 19px/1.2 "Space Grotesk",Inter,sans-serif;margin:6px 0 10px}
+h3.sub{font:600 15px Inter,sans-serif;color:var(--mut);margin:16px 0 6px}
 p{margin:0 0 10px}
-.small{font-size:13px;color:var(--mut)}
-button{font:500 15px Inter,sans-serif;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.small{font-size:14px;color:var(--mut)}
+button{font:600 16px Inter,sans-serif;min-height:52px;padding:0 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:disabled{opacity:.45}
 button.pri{background:var(--cob);border-color:var(--cob);color:#fff}
+button.acc{background:var(--acc);border-color:var(--acc);color:#fff}
+button.okb{background:var(--ok);border-color:var(--ok);color:#fff}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .row>button{flex:1 1 auto}
-.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
-label{display:block;font-size:13px;color:var(--mut)}
-label input,label select{display:block;width:100%;margin-top:3px}
-input,select{font:16px Inter,sans-serif;min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
-input[type=checkbox]{min-height:0;width:22px;height:22px;display:inline-block;vertical-align:middle;margin:0 8px 0 0}
-input[type=range]{width:100%;padding:0}
-.shapes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-.shapes button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px;font-size:13px;min-height:64px}
-.shapes button.on{border-color:var(--cob);background:var(--zone);box-shadow:inset 0 0 0 1px var(--cob)}
-.shapes svg{width:34px;height:26px}
-.stat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
-.stat div{background:var(--zone);padding:8px;border-radius:8px}
-.stat b{display:block;font:600 22px/1.1 "Space Grotesk",Inter,sans-serif}
-.stat span{font-size:12px;color:var(--mut)}
-.warn{color:var(--acc);font-weight:500}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+label{display:block;font-size:14px;color:var(--mut);font-weight:500}
+label input,label select{display:block;width:100%;margin-top:4px}
+input,select{font:600 18px Inter,sans-serif;min-height:52px;padding:6px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+input.padin{cursor:pointer;caret-color:transparent}
+input.need{border-color:var(--acc);background:#fff4ee}
+input[type=checkbox]{min-height:0;width:26px;height:26px;display:inline-block;vertical-align:middle;margin:0 10px 0 0}
+input[type=range]{width:100%;padding:0;min-height:44px}
+.shapes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.shapes button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;font-size:13px;min-height:76px}
+.shapes button.on{border-color:var(--cob);background:var(--zone);box-shadow:inset 0 0 0 1.5px var(--cob)}
+.shapes svg{width:38px;height:28px}
+.stat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:4px 0 10px}
+.stat div{background:var(--zone);padding:8px 10px;border-radius:12px}
+.stat b{display:block;font:700 26px/1.1 "Space Grotesk",Inter,sans-serif}
+.stat span{font-size:13px;color:var(--mut)}
+.warn{color:var(--acc);font-weight:600}
+.seg{display:flex;background:var(--zone);border-radius:12px;padding:4px;gap:4px;margin:6px 0 10px}
+.seg button{flex:1;border:0;background:transparent;min-height:44px}
+.seg button.on{background:var(--bg);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.car{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;scrollbar-width:none;margin:0 -16px;padding:0 16px}
+.car::-webkit-scrollbar{display:none}
+.card1{flex:0 0 100%;scroll-snap-align:center;border:2px solid var(--line);border-radius:16px;padding:10px 12px;background:var(--bg)}
+.card1.done{border-color:var(--ok);background:#effaf3}
+.card1 .hd{display:flex;justify-content:space-between;align-items:baseline}
+.card1 .hd b{font:700 30px "Space Grotesk",Inter,sans-serif}
+.card1 .hd span{color:var(--mut);font-size:14px}
+.card1 svg{width:100%;height:190px;display:block}
 .cuts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
-.cut{border:1px solid var(--line);border-radius:8px;padding:6px;background:var(--bg)}
+.cut{border:1.5px solid var(--line);border-radius:12px;padding:6px;background:var(--bg)}
+.cut.done{border-color:var(--ok);background:#effaf3}
 .cut.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
-.cut h3{margin:0;font:600 16px "Space Grotesk",Inter,sans-serif;display:flex;justify-content:space-between}
+.cut h3{margin:0;font:700 16px "Space Grotesk",Inter,sans-serif;display:flex;justify-content:space-between}
 .cut h3 span{font:400 12px Inter,sans-serif;color:var(--mut)}
-.cut svg{width:100%;height:130px;display:block}
-.cut li{font-size:13px}
-.proj{display:flex;gap:8px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0}
-.obs{border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0}
+.cut svg{width:100%;height:120px;display:block}
+.proj{display:flex;gap:8px;align-items:center;justify-content:space-between;border:1.5px solid var(--line);border-radius:12px;padding:8px 8px 8px 14px;margin:8px 0}
+.proj b{display:block}
+.obs{border:1.5px solid var(--line);border-radius:12px;padding:10px;margin:8px 0}
 .obh{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
-.shapes{grid-template-columns:repeat(3,minmax(0,1fr))}
-table.mt{width:100%;border-collapse:collapse;margin:10px 0}table.mt td{padding:6px 4px;border-bottom:1px solid var(--line)}table.mt td:last-child{text-align:right}
-#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+table.mt{width:100%;border-collapse:collapse;margin:10px 0}table.mt td{padding:8px 4px;border-bottom:1px solid var(--line)}table.mt td:last-child{text-align:right}
+details{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}
+summary{font:700 17px Inter,sans-serif;min-height:44px;display:flex;align-items:center;cursor:pointer}
+#pad{position:fixed;inset:0;background:rgba(11,13,20,.45);display:none;align-items:flex-end;z-index:20}
+#pad.show{display:flex}
+#pad .box{background:var(--bg);width:100%;max-width:520px;margin:0 auto;border-radius:20px 20px 0 0;padding:14px 14px calc(14px + env(safe-area-inset-bottom))}
+#pad .what{font:600 16px Inter,sans-serif;color:var(--mut)}
+#pad .val{font:700 44px/1.1 "Space Grotesk",Inter,sans-serif;margin:4px 0 10px;display:flex;align-items:baseline;gap:8px}
+#pad .val small{font-size:20px;color:var(--mut)}
+#pad .keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#pad .keys button{min-height:62px;font:600 26px Inter,sans-serif;background:var(--zone);border:0}
+#pad .act{display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:8px}
+#pad .act button{min-height:58px;font-size:17px}
+#toast{position:fixed;left:50%;top:76px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:30;max-width:90vw;text-align:center}
 #toast.show{opacity:1}
-@media(prefers-reduced-motion:reduce){.obs{border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0}
-.obh{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
-.shapes{grid-template-columns:repeat(3,minmax(0,1fr))}
-table.mt{width:100%;border-collapse:collapse;margin:10px 0}table.mt td{padding:6px 4px;border-bottom:1px solid var(--line)}table.mt td:last-child{text-align:right}
-#toast{transition:none}}
+@media(prefers-reduced-motion:reduce){#toast,#sheet{transition:none}}
 </style>
 </head>
 <body>
 <header>
-  <h1>Раскладка плитки <button id="btnProjects" type="button">Проекты</button></h1>
-  <nav id="tabs"></nav>
+  <button id="back" type="button" aria-label="Назад">‹</button>
+  <h1 id="ttl">Раскладка плитки<small id="sub"></small></h1>
+  <button id="btnHome" type="button" aria-label="Проекты">☰</button>
 </header>
+<div id="prog"></div>
 <main>
   <div id="stage"><canvas id="cv"></canvas><div id="hint"></div></div>
-  <section id="panel"></section>
+  <section id="sheet"><button id="grab" type="button" aria-label="Развернуть панель"></button><div id="panel"></div></section>
+  <div id="home"></div>
 </main>
+<footer id="cta"></footer>
+<div id="pad"><div class="box">
+  <div class="what" id="padWhat"></div>
+  <div class="val"><span id="padVal">0</span><small id="padUnit">см</small></div>
+  <div class="keys">
+    <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+    <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+    <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+    <button type="button" data-k=",">,</button><button type="button" data-k="0">0</button><button type="button" data-k="del">⌫</button>
+  </div>
+  <div class="act"><button type="button" id="padCancel">Отмена</button><button type="button" class="pri" id="padOk">Готово</button></div>
+</div></div>
 <div id="toast"></div>
 <script src="polygon-clipping.min.js"></script>
 <script src="jspdf.min.js" defer></script>

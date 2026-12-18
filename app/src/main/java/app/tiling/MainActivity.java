@@ -37,7 +37,9 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
 
     @Override
-    public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
+    public void onBackPressed() {
+        web.evaluateJavascript("window.appBack ? window.appBack() : false", v -> { if (!"true".equals(v)) finish(); });
+    }
 
     class Bridge {
         @JavascriptInterface

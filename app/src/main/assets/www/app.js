@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const cv = $('cv'), mainCtx = cv.getContext('2d'), stage = $('stage'), panel = $('panel'), hint = $('hint');
 let ctx = mainCtx;
-const STEPS = ['1 Помещение', '2 Замеры', '3 Плитка', '4 Раскладка', '5 Подрезки'];
+const STEPS = ['Форма помещения', 'Замеры', 'Плитка', 'Раскладка', 'Подрезки'];
 const SHAPES = [
   ['square', 'Квадрат', 'M4 4h26v18H4z'],
   ['rect', 'Прямоуг.', 'M2 7h30v12H2z'],
@@ -15,7 +15,7 @@ const SHAPES = [
   ['custom', 'Своя форма', 'M17 24C5 15 2 10 6 5c4-4 9-1 11 3 2-4 7-7 11-3 4 5 1 10-11 19z'],
 ];
 const OBS = { floor: [['rect', 'Колонна / короб'], ['rect', 'Ванна / поддон'], ['circle', 'Труба']], wall: [['rect', 'Окно'], ['rect', 'Дверь'], ['rect', 'Розетка'], ['circle', 'Труба']] };
-const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+const dark = () => false; // светлая тема всегда: читается на солнце
 const PAL = { '--bg': ['#ffffff', '#0a0d18'], '--ink': ['#0b0d14', '#e8ebf5'], '--mut': ['#5a6275', '#98a0b5'] };
 let forceLight = false;
 const css = n => PAL[n][dark() && !forceLight ? 1 : 0];
@@ -31,9 +31,9 @@ const PRESETS = {
 };
 
 let S;
-const fresh = () => ({ step: 0, mode: 'floor', sketch: null, sides: [], diags: [], obs: [], tile: { shape: 'square', w: 600, h: 300, gap: 2, parquet: false, offset: 0.5, custom: null }, grid: null, name: '', sel: null, id: null,
+const fresh = () => ({ step: -1, mode: 'floor', done: {}, doneSig: '', cview: 'one', sketch: null, sides: [], diags: [], obs: [], tile: { shape: 'square', w: 600, h: 300, gap: 2, parquet: false, offset: 0.5, custom: null }, grid: null, name: '', sel: null, id: null,
   mat: { reserve: 10, perBox: 4, boxPrice: '', glueRate: 5, glueBag: 25, gluePrice: '', thick: 9, groutPack: 2, groutPrice: '' } });
-let stroke = null, tStroke = null, room = null, roomInfo = null, res = null, view = null, drag = null, showProjects = false;
+let stroke = null, tStroke = null, room = null, roomInfo = null, res = null, view = null, drag = null;
 let db = null, uid = null, cloud = null, cloudState = 'wait', dl = null;
 
 function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('show'), 2600); }
@@ -123,48 +123,51 @@ function hatch(poly) {
 }
 
 function draw() {
+  if (S.step < 0) return;
   ctx = mainCtx;
-  const r = size(), W = r.width, H = r.height;
-  ctx.clearRect(0, 0, W, H);
+  const r = size(), W = r.width, H0 = r.height;
+  const H = innerWidth < 900 ? Math.max(160, H0 - $('sheet').offsetHeight + 10) : H0;
+  ctx.clearRect(0, 0, W, H0);
   const ink = css('--ink'), cob = '#1240e0', mut = css('--mut');
   ctx.lineJoin = 'round';
   if (S.step === 0) {
-    if (S.mode === 'wall') { hint.textContent = 'Стена — прямоугольник. Размеры на следующем шаге'; view = fit(S.sketch, W, H); drawRoomOutline(S.sketch, null, cob, ink); return; }
-    hint.textContent = S.sketch ? 'Форма выпрямлена. Можно нарисовать заново.' : 'Нарисуйте форму комнаты пальцем одной линией';
+    if (S.mode === 'wall') { hint.textContent = 'Стена — прямоугольник'; view = fit(S.sketch, W, H); drawRoomOutline(S.sketch, null, cob, ink); return; }
+    hint.textContent = S.sketch ? 'Готово. Можно нарисовать заново' : 'Нарисуйте пальцем контур комнаты';
     if (stroke) {
-      ctx.strokeStyle = cob; ctx.lineWidth = 3; ctx.beginPath();
+      ctx.strokeStyle = cob; ctx.lineWidth = 4; ctx.beginPath();
       stroke.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke();
     } else if (S.sketch) { view = fit(S.sketch, W, H); drawRoomOutline(S.sketch, null, cob, ink); }
     return;
   }
   if (S.step === 1) {
-    hint.textContent = room ? 'Форма по вашим замерам' : S.mode === 'wall' ? 'Введите ширину и высоту стены' : 'Введите длины всех стен';
     const poly = room || S.sketch; if (!poly) return;
+    hint.textContent = room ? 'Нажмите на стену, чтобы изменить размер' : 'Нажмите на стену и введите длину';
     view = fit(poly, W, H);
     const n = poly.length;
     if (S.mode === 'floor') {
-      ctx.setLineDash([6, 5]); ctx.strokeStyle = mut; ctx.lineWidth = 1;
+      ctx.setLineDash([6, 5]); ctx.strokeStyle = mut; ctx.lineWidth = 1.5;
       for (let k = 2; k < n - 1; k++) { const a = sc(poly[0]), b = sc(poly[k]); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
       ctx.setLineDash([]);
     }
-    drawRoomOutline(poly, room ? (S.mode === 'wall' ? [S.sides[0], S.sides[1], S.sides[0], S.sides[1]] : S.sides) : null, cob, ink);
+    drawRoomOutline(poly, S.mode === 'wall' ? [S.sides[0], S.sides[1], S.sides[0], S.sides[1]] : S.sides, cob, ink, true);
     obsPolys().forEach(hatch);
     return;
   }
   if (S.step === 2) {
-    hint.textContent = 'Образец плитки';
+    hint.textContent = 'Так будет выглядеть плитка';
     if (!tileValid()) return;
     const t = effTile(), span = Math.max(t.w, t.h || 0) * 3.2;
-    const box = [{ x: 0, y: 0 }, { x: span, y: 0 }, { x: span, y: span * H / W }, { x: 0, y: span * H / W }];
-    view = fit(box, W, H, 10);
+    const box = [{ x: 0, y: 0 }, { x: span, y: 0 }, { x: span, y: span * H0 / W }, { x: 0, y: span * H0 / W }];
+    view = fit(box, W, H0, 10);
     const tiles = Geo.tileShapes(t).gen(Geo.bbox(box));
-    ctx.fillStyle = mut; ctx.fillRect(0, 0, W, H);
-    tiles.forEach(tl => { path(tl.p); ctx.fillStyle = tl.k ? '#c9d4ff' : css('--bg'); ctx.fill(); ctx.strokeStyle = cob; ctx.lineWidth = 1; ctx.stroke(); });
+    ctx.fillStyle = '#9aa3b8'; ctx.fillRect(0, 0, W, H0);
+    tiles.forEach(tl => { path(tl.p); ctx.fillStyle = tl.k ? '#c9d4ff' : '#fff'; ctx.fill(); ctx.strokeStyle = cob; ctx.lineWidth = 1; ctx.stroke(); });
     return;
   }
   if (!room || !res) { hint.textContent = 'Сначала заполните замеры и плитку'; return; }
-  hint.textContent = S.step === 3 ? 'Двигайте сетку пальцем. Поворот — ползунком ниже' : 'Нажмите на номер, чтобы увидеть размеры';
-  view = fit(room, W, H);
+  hint.textContent = S.step === 3 ? 'Тяните сетку пальцем, крутите двумя' : 'Нажмите на номер подрезки';
+  const base = fit(room, W, H);
+  view = { s: base.s * zv.k, tx: base.tx * zv.k + zv.x, ty: base.ty * zv.k + zv.y };
   drawScene(S.step === 4);
 }
 function drawScene(numbers) {
@@ -175,7 +178,7 @@ function drawScene(numbers) {
   res.full.forEach(tl => { path(tl.p); ctx.fillStyle = tl.k ? 'rgba(18,64,224,.30)' : 'rgba(18,64,224,.16)'; ctx.fill(); ctx.strokeStyle = 'rgba(18,64,224,.5)'; ctx.lineWidth = 1; ctx.stroke(); });
   res.cuts.forEach(c => {
     ctx.beginPath(); path(c.world, true); c.holesWorld.forEach(h => path(h, true));
-    ctx.fillStyle = numbers && S.sel === c.n ? 'rgba(240,90,26,.6)' : 'rgba(240,90,26,.25)'; ctx.fill('evenodd'); ctx.strokeStyle = acc; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = numbers && S.sel === c.n ? 'rgba(240,90,26,.65)' : numbers && S.done[c.n] ? 'rgba(12,138,76,.35)' : 'rgba(240,90,26,.25)'; ctx.fill('evenodd'); ctx.strokeStyle = acc; ctx.lineWidth = 1; ctx.stroke();
   });
   ctx.restore();
   obsPolys().forEach(hatch);
@@ -191,8 +194,8 @@ function drawScene(numbers) {
       const q = sc(c.c);
       ctx.font = `600 ${fs}px Inter,sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const w = ctx.measureText(c.n).width + 6;
-      ctx.fillStyle = S.sel === c.n ? acc : 'rgba(255,255,255,.92)'; ctx.fillRect(q.x - w / 2, q.y - fs / 2 - 2, w, fs + 4);
-      ctx.fillStyle = S.sel === c.n ? '#fff' : '#111'; ctx.fillText(c.n, q.x, q.y);
+      ctx.fillStyle = S.sel === c.n ? acc : S.done[c.n] ? '#0c8a4c' : 'rgba(255,255,255,.92)'; ctx.fillRect(q.x - w / 2, q.y - fs / 2 - 2, w, fs + 4);
+      ctx.fillStyle = S.sel === c.n || S.done[c.n] ? '#fff' : '#111'; ctx.fillText(c.n, q.x, q.y);
     });
   }
 }
@@ -202,47 +205,92 @@ function label(t, x, y, color, bold) {
   ctx.fillStyle = css('--bg'); ctx.fillRect(x - w / 2, y - 10, w, 20);
   ctx.fillStyle = color; ctx.fillText(t, x, y);
 }
-function drawRoomOutline(poly, sides, cob, ink) {
-  path(poly); ctx.fillStyle = 'rgba(18,64,224,.08)'; ctx.fill(); ctx.strokeStyle = cob; ctx.lineWidth = 3; ctx.stroke();
+function drawRoomOutline(poly, sides, cob, ink, big) {
+  path(poly); ctx.fillStyle = 'rgba(18,64,224,.08)'; ctx.fill(); ctx.strokeStyle = cob; ctx.lineWidth = 4; ctx.stroke();
   const c = sc(Geo.centroid(poly));
   poly.forEach((p, i) => {
     const a = sc(p), b = sc(poly[(i + 1) % poly.length]), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const d = Math.hypot(a.x - c.x, a.y - c.y) || 1;
-    label(letter(i), a.x + (a.x - c.x) / d * 16, a.y + (a.y - c.y) / d * 16, ink, true);
-    const t = letter(i) + letter((i + 1) % poly.length) + (sides && num(sides[i]) ? ' ' + fmt(num(sides[i])) + ' см' : '');
-    label(t, m.x, m.y, cob, false);
+    label(letter(i), a.x + (a.x - c.x) / d * 18, a.y + (a.y - c.y) / d * 18, ink, true);
+    if (!sides) { label(letter(i) + letter((i + 1) % poly.length), m.x, m.y, cob, false); return; }
+    const v = num(sides[i]);
+    if (S.mode === 'wall' && i > 1) return;
+    chip(v ? fmt(v) + ' см' : '? см', m.x, m.y, v ? cob : '#f05a1a');
   });
+}
+function chip(t, x, y, color) {
+  ctx.font = '700 16px Inter,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const w = ctx.measureText(t).width + 22, h = 34;
+  ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - w / 2, y - h / 2, w, h, 17) : ctx.rect(x - w / 2, y - h / 2, w, h); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.fillText(t, x, y + 1);
 }
 
 // ---------- касания ----------
+const ptrs = new Map(); let gest = null, tap = null, lastTap = 0, raf = 0;
+let zv = { k: 1, x: 0, y: 0 };
+const localPt = e => { const r = stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+const frame = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (S.step === 3) { computeLayout(); updateStats(); } draw(); }); };
 stage.addEventListener('pointerdown', e => {
-  const r = stage.getBoundingClientRect(), p = { x: e.clientX - r.left, y: e.clientY - r.top };
-  if (S.step === 0 && S.mode === 'floor') { stroke = [p]; stage.setPointerCapture(e.pointerId); draw(); }
-  else if (S.step === 3 && res) { drag = { p, g: { ...S.grid } }; stage.setPointerCapture(e.pointerId); }
-  else if (S.step === 4 && res) {
-    const m = unsc(p), hit = res.cuts.find(c => inside(m, c.world));
-    S.sel = hit ? hit.n : null; draw(); markSel(true);
+  const p = localPt(e); ptrs.set(e.pointerId, p);
+  try { stage.setPointerCapture(e.pointerId); } catch (er) {}
+  if (ptrs.size === 2 && S.step >= 3 && res) {
+    drag = null; tap = null;
+    const [a, b] = [...ptrs.values()], m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    gest = { a, b, g: { ...S.grid }, zv: { ...zv }, c: unsc(m) }; return;
   }
+  if (ptrs.size > 1) return;
+  tap = { p, moved: false };
+  if (S.step === 0 && S.mode === 'floor') { stroke = [p]; draw(); }
+  else if (S.step === 3 && res) drag = { p, g: { ...S.grid } };
+  else if (S.step === 4 && res) drag = { p, pan: { ...zv } };
 });
-let raf = 0;
 stage.addEventListener('pointermove', e => {
-  const r = stage.getBoundingClientRect(), p = { x: e.clientX - r.left, y: e.clientY - r.top };
-  if (stroke) { stroke.push(p); draw(); }
-  else if (drag) {
-    S.grid = { ...drag.g, ox: drag.g.ox + (p.x - drag.p.x) / view.s, oy: drag.g.oy + (p.y - drag.p.y) / view.s };
-    if (!raf) raf = requestAnimationFrame(() => { raf = 0; computeLayout(); draw(); updateStats(); });
+  if (!ptrs.has(e.pointerId)) return;
+  const p = localPt(e); ptrs.set(e.pointerId, p);
+  if (tap && Math.hypot(p.x - tap.p.x, p.y - tap.p.y) > 8) tap.moved = true;
+  if (gest && ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    const d0 = Math.hypot(gest.b.x - gest.a.x, gest.b.y - gest.a.y) || 1, d1 = Math.hypot(b.x - a.x, b.y - a.y);
+    const m0 = { x: (gest.a.x + gest.b.x) / 2, y: (gest.a.y + gest.b.y) / 2 }, m1 = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const k = Math.max(0.6, Math.min(10, gest.zv.k * d1 / d0)), f = k / gest.zv.k;
+    zv = { k, x: m1.x - (m0.x - gest.zv.x) * f, y: m1.y - (m0.y - gest.zv.y) * f };
+    if (S.step === 3) {
+      let da = (Math.atan2(b.y - a.y, b.x - a.x) - Math.atan2(gest.b.y - gest.a.y, gest.b.x - gest.a.x)) * 180 / Math.PI;
+      let nr = gest.g.rot + da; nr = ((nr + 90) % 180 + 180) % 180 - 90;
+      const snap = Math.round(nr / 45) * 45; if (Math.abs(nr - snap) < 2) nr = snap;
+      const c = gest.c, v = Geo.rot({ x: gest.g.ox - c.x, y: gest.g.oy - c.y }, (nr - gest.g.rot) * Math.PI / 180);
+      S.grid = { ox: c.x + v.x, oy: c.y + v.y, rot: Math.round(nr * 10) / 10 };
+    }
+    return frame();
   }
+  if (stroke) { stroke.push(p); draw(); }
+  else if (drag && drag.g) { S.grid = { ...drag.g, ox: drag.g.ox + (p.x - drag.p.x) / view.s, oy: drag.g.oy + (p.y - drag.p.y) / view.s }; frame(); }
+  else if (drag && drag.pan && zv.k > 1.01) { zv = { ...drag.pan, x: drag.pan.x + p.x - drag.p.x, y: drag.pan.y + p.y - drag.p.y }; frame(); }
 });
-const up = () => {
+const up = e => {
+  const p = localPt(e); ptrs.delete(e.pointerId);
+  if (gest) { if (ptrs.size < 2) { gest = null; computeLayout(); store(); updateStats(); draw(); } return; }
   if (stroke) {
     const poly = Geo.sketchToPolygon(stroke); stroke = null;
     if (!poly) toast('Не получилось. Нарисуйте замкнутый контур побольше');
-    else setSketch(poly);
+    else { setSketch(poly); toast('Форма готова. Жмите «Далее»'); }
     render();
   }
-  if (drag) { drag = null; computeLayout(); store(); render(); }
+  if (drag && drag.g) { drag = null; computeLayout(); store(); updateStats(); draw(); }
+  drag = null;
+  if (tap && !tap.moved) {
+    const now = Date.now();
+    if (now - lastTap < 300 && S.step >= 3) { zv = { k: 1, x: 0, y: 0 }; draw(); lastTap = 0; tap = null; return; }
+    lastTap = now;
+    if (S.step === 1) { const h = hitMeasure(p); if (h) openPad(h.kind, h.i); }
+    if (S.step === 4 && res) {
+      const m = unsc(p), hit = res.cuts.find(c => inside(m, c.world));
+      if (hit) { S.sel = hit.n; if (S.cview === 'all') { S.cview = 'one'; render(); } else { draw(); markSel(true); } }
+    }
+  }
+  tap = null;
 };
-stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); gest = null; stroke = null; drag = null; tap = null; draw(); });
 function inside(p, poly) {
   let c = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -293,41 +341,64 @@ function setCustom(p) {
 
 // ---------- панели ----------
 function render() {
-  $('tabs').innerHTML = STEPS.map((t, i) => `<button type="button" data-step="${i}" class="${i === S.step && !showProjects ? 'on' : ''}" ${canGo(i) ? '' : 'disabled'}>${t}</button>`).join('');
-  panel.innerHTML = showProjects ? projectsPanel() : [drawPanel, measurePanel, tilePanel, layoutPanel, resultPanel][S.step]();
+  const home = S.step < 0;
+  $('home').style.display = home ? 'block' : 'none';
+  $('prog').style.display = home ? 'none' : 'flex';
+  $('back').style.visibility = home ? 'hidden' : 'visible';
+  $('ttl').firstChild.textContent = home ? 'Раскладка плитки' : STEPS[S.step];
+  $('sub').textContent = home ? '' : `Шаг ${S.step + 1} из 5${S.name ? ' · ' + S.name : ''}`;
+  $('prog').innerHTML = STEPS.map((_, i) => `<i class="${i <= S.step ? 'on' : ''}"></i>`).join('');
+  $('cta').innerHTML = ctaHtml(); $('cta').style.display = home ? 'none' : 'flex';
+  if (home) { $('home').innerHTML = homeHtml(); return; }
+  panel.innerHTML = [drawPanel, measurePanel, tilePanel, layoutPanel, resultPanel][S.step]();
   draw();
-  if (S.step === 2 && !showProjects) bindTileCanvas();
-  if (S.step === 4) markSel(false);
+  if (S.step === 2) bindTileCanvas();
+  if (S.step === 4) { bindCarousel(); markSel(true, true); }
 }
-function canGo(i) { if (i === 0) return true; if (i === 1) return !!S.sketch; if (i === 2) return !!room; return !!room && tileValid(); }
-function go(i) { if (!canGo(i)) return; S.step = i; showProjects = false; if (i >= 3) computeLayout(); store(); render(); }
+function ctaHtml() {
+  const s = S.step;
+  if (s < 0) return '';
+  if (s === 4) return `<button type="button" data-act="save">Сохранить</button><button type="button" class="pri" data-act="pdf">PDF для печати</button>`;
+  const [t, n] = [['Далее: замеры', 1], ['Далее: плитка', 2], ['Далее: раскладка', 3], ['Готово: подрезки', 4]][s];
+  return `<button type="button" class="pri" data-go="${n}" ${canGo(n) ? '' : 'disabled'}>${t}</button>`;
+}
+function setSheet(cls) { const sh = $('sheet'); sh.classList.remove('big', 'small', 'mid'); if (cls) sh.classList.add(cls); setTimeout(draw, 280); }
+function canGo(i) { if (i < 0) return true; if (i === 0) return true; if (i === 1) return !!S.sketch; if (i === 2) return !!room; return !!room && tileValid(); }
+function go(i) {
+  if (!canGo(i)) return;
+  S.step = i; zv = { k: 1, x: 0, y: 0 };
+  if (i >= 3) {
+    if (!S.grid && room && tileValid()) {
+      resetGrid('corner');
+      try { S.grid = Geo.autoFit(room, effTile(), S.grid, obsPolys(), [S.grid.rot]); toast('Сетка подобрана автоматически'); } catch (e) {}
+    }
+    computeLayout();
+  }
+  if (i === 4) { const sig = JSON.stringify([S.grid, S.tile, S.sides, S.diags, S.obs, S.mode]); if (sig !== S.doneSig) { S.done = {}; S.doneSig = sig; S.sel = res && res.cuts[0] ? res.cuts[0].n : null; } }
+  store(); setSheet(i === 4 ? 'mid' : ''); render();
+}
 
 function drawPanel() {
-  const wall = S.mode === 'wall';
-  return `<h2>Что облицовываем</h2>
-  <div class="row"><button type="button" data-mode="floor" class="${wall ? '' : 'pri'}">Пол</button><button type="button" data-mode="wall" class="${wall ? 'pri' : ''}">Стена</button></div>
-  ${wall ? `<p>Стена считается прямоугольником. Окна, двери и розетки добавите на следующем шаге.</p>` : `
-  <p>Нарисуйте пальцем контур комнаты одной линией. Программа выпрямит линии и углы.</p>
-  <div class="row"><button type="button" data-act="preset-rect">Прямоугольник</button><button type="button" data-act="preset-l">Г-образная</button><button type="button" data-act="clear">Очистить</button></div>
-  ${S.sketch ? `<p class="small">Углов: ${S.sketch.length}. Стены: ${S.sketch.map((_, i) => letter(i) + letter((i + 1) % S.sketch.length)).join(', ')}.</p>` : ''}`}
-  <div class="row"><button type="button" class="pri" data-go="1" ${S.sketch ? '' : 'disabled'}>Далее: замеры</button></div>`;
+  if (S.mode === 'wall') return `<h2>Стена</h2><p>Стена считается прямоугольником. Окна, двери и розетки добавите на шаге «Замеры».</p>`;
+  return `<p style="margin-top:4px">Ведите пальцем по контуру комнаты одной линией. Линии и углы выпрямятся сами.</p>
+  <h3 class="sub">Или выберите готовую форму</h3>
+  <div class="row"><button type="button" data-act="preset-rect">▭ Прямоугольник</button><button type="button" data-act="preset-l">⌐ Г-образная</button></div>
+  ${S.sketch ? `<div class="row"><button type="button" data-act="clear">Нарисовать заново</button></div>` : ''}`;
 }
 function measurePanel() {
   const n = S.sketch.length, wall = S.mode === 'wall';
-  const sides = wall
-    ? `<label>Ширина стены, см<input id="side0" inputmode="decimal" data-side="0" value="${esc(S.sides[0] ?? '')}" placeholder="0"></label><label>Высота, см<input id="side1" inputmode="decimal" data-side="1" value="${esc(S.sides[1] ?? '')}" placeholder="0"></label>`
-    : S.sketch.map((_, i) => `<label>${letter(i)}${letter((i + 1) % n)}, см<input id="side${i}" inputmode="decimal" data-side="${i}" value="${esc(S.sides[i] ?? '')}" placeholder="0"></label>`).join('');
-  const diags = wall ? '' : Array.from({ length: n - 3 }, (_, k) => `<label>${letter(0)}${letter(k + 2)}, см<input id="diag${k}" inputmode="decimal" data-diag="${k}" value="${esc(S.diags[k] ?? '')}" placeholder="не обяз."></label>`).join('');
-  return `<h2>Замеры в сантиметрах</h2>
-  ${wall ? '' : '<p class="small">Измерьте рулеткой каждую стену. Диагонали из угла A делают форму точной, как в реальности: без них углы берутся из рисунка.</p>'}
+  const inp = (kind, i, lab, ph) => { const v = (kind === 'side' ? S.sides : S.diags)[i] ?? ''; return `<label>${lab}<input readonly class="padin ${kind === 'side' && !num(v) ? 'need' : ''}" data-pad="${kind}" data-i="${i}" value="${esc(v === '' ? '' : String(v).replace('.', ','))}" placeholder="${ph}"></label>`; };
+  const sides = wall ? inp('side', 0, 'Ширина, см', 'нажмите') + inp('side', 1, 'Высота, см', 'нажмите')
+    : S.sketch.map((_, i) => inp('side', i, `Стена ${letter(i)}${letter((i + 1) % n)}, см`, 'нажмите')).join('');
+  const diags = wall ? '' : Array.from({ length: n - 3 }, (_, k) => inp('diag', k, `Диагональ ${letter(0)}${letter(k + 2)}, см`, 'по желанию')).join('');
+  return `<div class="row" style="margin-top:2px"><button type="button" class="pri" data-pad="side" data-i="${Math.max(0, (wall ? [0, 1] : S.sketch.map((_, i) => i)).findIndex(i => !num(S.sides[i])))}">Ввести размеры по очереди</button></div>
   <div class="grid2">${sides}</div>
-  ${diags ? `<h2 style="margin-top:14px">Диагонали</h2><div class="grid2">${diags}</div>` : ''}
+  ${diags ? `<h3 class="sub">Диагонали — для точной формы</h3><div class="grid2">${diags}</div>` : ''}
   <div id="mwarn">${measureWarn()}</div>
-  <h2 style="margin-top:16px">${wall ? 'Окна, двери, розетки' : 'Препятствия'}</h2>
-  <p class="small">${wall ? 'Отступ слева — от левого края стены (угол A), снизу — от пола.' : 'Отступ «вдоль» — от угла A по стене AB, «от стены» — от стены AB вглубь комнаты. Для трубы — до её края.'}</p>
+  <h3 class="sub">${wall ? 'Окна, двери, розетки' : 'Колонны, ванна, трубы'}</h3>
   <div id="obsList">${S.obs.map(obsRow).join('')}</div>
   <div class="row">${OBS[S.mode].map(([t, nm], i) => `<button type="button" data-addobs="${i}">+ ${nm}</button>`).join('')}</div>
-  <div class="row"><button type="button" class="pri" data-go="2" ${room ? '' : 'disabled'}>Далее: плитка</button></div>`;
+  <p class="small">${wall ? 'Отступ слева — от левого края стены, снизу — от пола.' : '«Вдоль AB» — от угла A по стене AB, «от стены AB» — вглубь комнаты.'}</p>`;
 }
 function obsRow(o, i) {
   const wall = S.mode === 'wall', c = o.type === 'circle';
@@ -346,56 +417,59 @@ function measureWarn() {
 }
 function tilePanel() {
   const t = S.tile, sh = t.shape, two = ['rect', 'brick', 'herring', 'pyth'].includes(sh);
-  const wl = { hex: 'Ширина (между сторонами), мм', tri: 'Сторона, мм', herring: 'Длина планки, мм', pyth: 'Большая плитка, мм', custom: 'Ширина плитки, мм', rect: 'Длина, мм', brick: 'Длина, мм' }[sh] || 'Сторона, мм';
-  const hl = { herring: 'Ширина планки, мм', pyth: 'Малая плитка, мм' }[sh] || 'Ширина, мм';
-  const offs = sh === 'brick' ? [[0.5, '1/2'], [1 / 3, '1/3'], [0.25, '1/4'], [0.2, '1/5']] : sh === 'custom' ? [[0, 'нет'], [0.5, '1/2']] : null;
-  return `<h2>Плитка</h2>
-  <div class="shapes">${SHAPES.map(([k, n, d]) => `<button type="button" data-shape="${k}" class="${sh === k ? 'on' : ''}"><svg viewBox="0 0 34 26"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2"/></svg>${n}</button>`).join('')}</div>
-  ${sh === 'custom' ? `<p class="small" style="margin-top:10px">Нарисуйте контур одной плитки пальцем или выберите готовую.</p>
-    <canvas id="tcv" style="position:static;height:170px;background:var(--zone);border-radius:8px;touch-action:none"></canvas>
-    <div class="row"><button type="button" data-preset="heart">Сердечко</button><button type="button" data-preset="rhomb">Ромб</button><button type="button" data-preset="oct">Восьмиугольник</button></div>` : ''}
-  <div class="grid2" style="margin-top:10px">
+  const wl = { hex: 'Ширина, мм', tri: 'Сторона, мм', herring: 'Длина планки, мм', pyth: 'Большая, мм', custom: 'Ширина, мм', rect: 'Длина, мм', brick: 'Длина, мм' }[sh] || 'Сторона, мм';
+  const hl = { herring: 'Ширина планки, мм', pyth: 'Малая, мм' }[sh] || 'Ширина, мм';
+  const offs = sh === 'brick' ? [[0.5, '1/2'], [1 / 3, '1/3'], [0.25, '1/4'], [0.2, '1/5']] : sh === 'custom' ? [[0, 'Ровно'], [0.5, 'Со сдвигом']] : null;
+  return `<div class="grid2" style="margin-top:4px">
     <label>${wl}<input id="tw" inputmode="decimal" data-tile="w" value="${esc(t.w)}"></label>
     ${two ? `<label>${hl}<input id="th" inputmode="decimal" data-tile="h" value="${esc(t.h)}"></label>` : ''}
-    <label>Крестик (шов), мм<input id="tg" inputmode="decimal" data-tile="gap" value="${esc(t.parquet ? 0 : t.gap)}" ${t.parquet ? 'disabled' : ''}></label>
+    <label>Крестик, мм<input id="tg" inputmode="decimal" data-tile="gap" value="${esc(t.parquet ? 0 : t.gap)}" ${t.parquet ? 'disabled' : ''}></label>
   </div>
-  ${offs ? `<p class="small" style="margin:10px 0 4px">Смещение рядов</p><div class="row">${offs.map(([v, l]) => `<button type="button" data-offset="${v}" class="${Math.abs((+t.offset) - v) < 1e-6 ? 'pri' : ''}">${l}</button>`).join('')}</div>` : ''}
-  <label style="margin-top:10px;color:var(--ink);font-size:15px"><input type="checkbox" id="tp" data-tile="parquet" ${t.parquet ? 'checked' : ''}>Паркет / ламинат (без шва)</label>
-  <div class="row"><button type="button" class="pri" data-go="3" ${tileValid() ? '' : 'disabled'}>Далее: наложить сетку</button></div>`;
+  <label style="margin:12px 0 4px;color:var(--ink);font-size:16px;display:flex;align-items:center;min-height:44px"><input type="checkbox" id="tp" data-tile="parquet" ${t.parquet ? 'checked' : ''}>Паркет / ламинат (без шва)</label>
+  <h3 class="sub">Форма и рисунок</h3>
+  <div class="shapes">${SHAPES.map(([k, n, d]) => `<button type="button" data-shape="${k}" class="${sh === k ? 'on' : ''}"><svg viewBox="0 0 34 26"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2"/></svg>${n}</button>`).join('')}</div>
+  ${offs ? `<h3 class="sub">Смещение рядов</h3><div class="seg">${offs.map(([v, l]) => `<button type="button" data-offset="${v}" class="${Math.abs((+t.offset) - v) < 1e-6 ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
+  ${sh === 'custom' ? `<h3 class="sub">Нарисуйте одну плитку пальцем</h3>
+    <canvas id="tcv" style="position:static;height:170px;background:var(--zone);border-radius:12px;touch-action:none"></canvas>
+    <div class="row"><button type="button" data-preset="heart">Сердечко</button><button type="button" data-preset="rhomb">Ромб</button><button type="button" data-preset="oct">Восьмиугольник</button></div>` : ''}`;
 }
 function layoutPanel() {
-  return `<h2>Положение сетки</h2>
-  <div id="stats">${statsHtml()}</div>
-  <div class="row"><button type="button" class="pri" data-act="auto">Автоподбор</button><button type="button" data-act="auto45">Автоподбор + поворот</button></div>
-  <p class="small">Автоподбор сдвигает сетку так, чтобы подрезки были как можно шире и одинаковее.</p>
-  <label>Поворот: <b id="rotv">${fmt(S.grid.rot)}°</b><input type="range" id="rot" min="-90" max="90" step="0.5" value="${S.grid.rot}"></label>
-  <div class="row"><button type="button" data-rot="-15">↺ 15°</button><button type="button" data-rot="-0.5">↺ 0,5°</button><button type="button" data-rot="0.5">↻ 0,5°</button><button type="button" data-rot="15">↻ 15°</button></div>
-  <div class="row"><button type="button" data-nudge="-1,0">←</button><button type="button" data-nudge="1,0">→</button><button type="button" data-nudge="0,-1">↑</button><button type="button" data-nudge="0,1">↓</button></div>
-  <p class="small">Стрелки сдвигают на 5 мм. Синий крестик — начало сетки (угол первой плитки).</p>
+  return `<div id="stats">${statsHtml()}</div>
+  <div class="row"><button type="button" class="pri" data-act="auto">✦ Автоподбор</button><button type="button" data-act="auto45">✦ С поворотом</button></div>
+  <h3 class="sub">Поворот: <b id="rotv" style="color:var(--ink)">${fmt(S.grid.rot)}°</b></h3>
+  <div class="row"><button type="button" data-rot="-45">↺ 45°</button><button type="button" data-rot="-1">↺ 1°</button><button type="button" data-rot="1">↻ 1°</button><button type="button" data-rot="45">↻ 45°</button></div>
+  <input type="range" id="rot" min="-90" max="90" step="0.5" value="${S.grid.rot}" aria-label="Поворот">
+  <details><summary>Точная настройка</summary>
+  <p class="small">Сдвиг на 5 мм. Синий крестик — угол первой плитки.</p>
+  <div class="row"><button type="button" data-nudge="-1,0">←</button><button type="button" data-nudge="0,-1">↑</button><button type="button" data-nudge="0,1">↓</button><button type="button" data-nudge="1,0">→</button></div>
   <div class="row"><button type="button" data-act="center">Плитка по центру</button><button type="button" data-act="corner">${S.mode === 'wall' ? 'От пола слева' : 'От угла A'}</button></div>
-  <div class="row"><button type="button" class="pri" data-act="ok">ОК — посчитать подрезки</button></div>`;
+  <p class="small" id="orig">${origText()}</p></details>`;
 }
+function origText() { const o = Geo.originInfo(room, S.grid); return `Начало сетки: от угла A ${Math.round(o.along)} мм вдоль стены AB и ${Math.round(o.off)} мм от неё.`; }
 function statsHtml() {
   if (!res) return '';
   const minW = res.cuts.length ? Math.min(...res.cuts.map(c => c.minW)) : 0;
-  const o = Geo.originInfo(room, S.grid);
-  return `<div class="stat"><div><b>${res.full.length}</b><span>целых</span></div><div><b>${res.counts.reduce((s, c) => s + c.cut, 0)}</b><span>подрезок</span></div><div><b class="${minW && minW < 30 ? 'warn' : ''}">${res.cuts.length ? Math.round(minW) : '—'}</b><span>самая узкая, мм</span></div></div>
-  <p class="small">Начало сетки: от угла A ${Math.round(o.along)} мм вдоль стены AB и ${Math.round(o.off)} мм от неё.</p>`;
+  return `<div class="stat"><div><b>${res.full.length}</b><span>целых</span></div><div><b>${res.counts.reduce((s, c) => s + c.cut, 0)}</b><span>резать</span></div><div><b class="${minW && minW < 30 ? 'warn' : ''}">${res.cuts.length ? Math.round(minW) : '—'}</b><span>узкая, мм</span></div></div>`;
 }
-function updateStats() { const e = $('stats'); if (e) e.innerHTML = statsHtml(); const v = $('rotv'); if (v) v.textContent = fmt(S.grid.rot) + '°'; }
+function updateStats() { const e = $('stats'); if (e) e.innerHTML = statsHtml(); const v = $('rotv'); if (v) v.textContent = fmt(S.grid.rot) + '°'; const r = $('rot'); if (r) r.value = S.grid.rot; const o = $('orig'); if (o) o.textContent = origText(); }
 function resultPanel() {
   if (!res) return '<p>Нет данных</p>';
   const cutTiles = res.counts.reduce((s, c) => s + c.cut, 0), total = res.full.length + cutTiles;
-  const m = S.mat;
+  const m = S.mat, all = S.cview === 'all';
   const mi = (k, l) => `<label>${l}<input id="m_${k}" inputmode="decimal" data-mat="${k}" value="${esc(m[k] ?? '')}"></label>`;
-  return `<h2>Подрезки</h2>
-  <div class="stat"><div><b>${total}</b><span>плиток нужно</span></div><div><b>${cutTiles}</b><span>из них резать</span></div><div><b>${fmt(res.roomArea / 1e6)}</b><span>м² укладки</span></div></div>
-  <p class="small">Размеры в мм, плитка показана ровно, как вы её размечаете. Оранжевые стороны — линии реза.</p>
-  <div class="row"><button type="button" class="pri" data-act="pdf">Скачать PDF</button><button type="button" data-act="copy">Скопировать список</button><button type="button" data-act="save">Сохранить проект</button></div>
-  <div class="cuts">${res.cuts.map(cutCard).join('')}</div>
-  <h2 style="margin-top:18px">Материалы</h2>
-  <div class="grid2">${mi('reserve', 'Запас, %')}${mi('perBox', 'Плиток в коробке')}${mi('boxPrice', 'Цена коробки')}${mi('glueRate', 'Клей, кг/м²')}${mi('glueBag', 'Мешок клея, кг')}${mi('gluePrice', 'Цена мешка')}${mi('thick', 'Толщина плитки, мм')}${mi('groutPack', 'Упаковка затирки, кг')}${mi('groutPrice', 'Цена затирки')}</div>
-  <div id="matout">${matHtml()}</div>`;
+  const cuts = !res.cuts.length ? '<p>Подрезок нет — все плитки целые.</p>' : all
+    ? `<div class="cuts">${res.cuts.map(cutCard).join('')}</div>`
+    : `<div class="car" id="car">${res.cuts.map(bigCard).join('')}</div><div class="row"><button type="button" data-nav="-1">‹ Предыдущая</button><button type="button" data-nav="1">Следующая ›</button></div>`;
+  return `<div class="seg" style="margin-top:0"><button type="button" data-view="one" class="${all ? '' : 'on'}">По одной</button><button type="button" data-view="all" class="${all ? 'on' : ''}">Все сразу</button></div>
+  ${cuts}
+  <div class="stat" style="margin-top:12px"><div><b>${total}</b><span>плиток</span></div><div><b>${cutTiles}</b><span>резать</span></div><div><b id="doneN">${res.cuts.filter(c => S.done[c.n]).length}/${res.cuts.length}</b><span>вырезано</span></div></div>
+  <details><summary>Материалы и стоимость</summary>
+  <div id="matout">${matHtml()}</div>
+  <div class="grid2">${mi('reserve', 'Запас, %')}${mi('perBox', 'Плиток в коробке')}${mi('boxPrice', 'Цена коробки')}${mi('glueRate', 'Клей, кг/м²')}${mi('glueBag', 'Мешок клея, кг')}${mi('gluePrice', 'Цена мешка')}${mi('thick', 'Толщина плитки, мм')}${mi('groutPack', 'Затирка в уп., кг')}${mi('groutPrice', 'Цена затирки')}</div></details>
+  <details><summary>Проект</summary>
+  <label>Название<input id="pname" value="${esc(S.name)}" placeholder="Например, ванная"></label>
+  <div class="row"><button type="button" data-act="copy">Скопировать список подрезок</button></div>
+  <p class="small">Площадь укладки ${fmt(res.roomArea / 1e6)} м². Оранжевые стороны — линии реза, размеры в мм.</p></details>`;
 }
 function matData() { return Geo.materials(res, effTile(), Object.fromEntries(Object.entries(S.mat).map(([k, v]) => [k, num0(v) || 0]))); }
 function matHtml() {
@@ -408,44 +482,65 @@ function matHtml() {
   return `<table class="mt">${rows.map(([a, b]) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}${r.cost ? `<tr><td>Стоимость</td><td><b>${fmt(r.cost)}</b></td></tr>` : ''}</table>
   <p class="small">Затирка: (A+B)/(A·B) × толщина × шов × 1,6 кг/м². Укажите цены, чтобы увидеть стоимость.</p>`;
 }
-function cutCard(c) {
-  const tile = c.tile, b = Geo.bbox(tile), pad = Math.max(b.w, b.h) * 0.28, fs = Math.max(b.w, b.h) * 0.12;
+function cutSvg(c, big) {
+  const tile = c.tile, b = Geo.bbox(tile), pad = Math.max(b.w, b.h) * (big ? 0.22 : 0.28), fs = Math.max(b.w, b.h) * (big ? 0.1 : 0.12);
   const vb = `${b.x0 - pad} ${b.y0 - pad} ${b.w + 2 * pad} ${b.h + 2 * pad}`;
   const pc = Geo.centroid(c.shape);
   const pts = s => s.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
   let edges = '', labels = '';
   c.shape.forEach((p, i) => {
     const q = c.shape[(i + 1) % c.shape.length], cut = !onTileEdge(tile, p, q), L = c.edges[i];
-    edges += `<line x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}" stroke="${cut ? '#f05a1a' : '#1240e0'}" stroke-width="${cut ? 3 : 1.5}" vector-effect="non-scaling-stroke"/>`;
+    edges += `<line x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}" stroke="${cut ? '#f05a1a' : '#1240e0'}" stroke-width="${cut ? (big ? 5 : 3) : (big ? 2.5 : 1.5)}" vector-effect="non-scaling-stroke"/>`;
     if (L < 3) return;
     const m = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, dx = m.x - pc.x, dy = m.y - pc.y, d = Math.hypot(dx, dy) || 1;
-    labels += `<text x="${(m.x + dx / d * fs * 0.9).toFixed(1)}" y="${(m.y + dy / d * fs * 0.9).toFixed(1)}" font-size="${fs.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" fill="currentColor" font-weight="600">${Math.round(L)}</text>`;
+    labels += `<text x="${(m.x + dx / d * fs * 0.9).toFixed(1)}" y="${(m.y + dy / d * fs * 0.9).toFixed(1)}" font-size="${fs.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" fill="currentColor" font-weight="700">${Math.round(L)}</text>`;
   });
-  const holes = c.holes.map(h => `<polygon points="${pts(h)}" fill="var(--bg)" stroke="#f05a1a" stroke-width="2" vector-effect="non-scaling-stroke"/>`).join('');
-  const hinfo = c.holeInfo.map(h => `<p class="small">Отверстие ${Math.round(h.w)}×${Math.round(h.h)}: слева ${Math.round(h.left)}, сверху ${Math.round(h.top)}</p>`).join('');
-  return `<div class="cut" id="cut${c.n}" data-cut="${c.n}"><h3>№${c.n}<span>${c.part ? 'часть ' + c.part + ', ' : ''}${Math.round(c.frac * 100)}%${res.kinds.length > 1 ? ', ' + res.kinds[c.k] : ''}</span></h3>
-  <svg viewBox="${vb}"><polygon points="${pts(tile)}" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/><polygon points="${pts(c.shape)}" fill="rgba(240,90,26,.18)"/>${edges}${holes}${labels}</svg>${hinfo}</div>`;
+  const holes = c.holes.map(h => `<polygon points="${pts(h)}" fill="#fff" stroke="#f05a1a" stroke-width="2" vector-effect="non-scaling-stroke"/>`).join('');
+  return `<svg viewBox="${vb}"><polygon points="${pts(tile)}" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/><polygon points="${pts(c.shape)}" fill="rgba(240,90,26,.18)"/>${edges}${holes}${labels}</svg>`
+    + c.holeInfo.map(h => `<p class="small">Отверстие ${Math.round(h.w)}×${Math.round(h.h)}: слева ${Math.round(h.left)}, сверху ${Math.round(h.top)}</p>`).join('');
+}
+const cutMeta = c => `${c.part ? 'часть ' + c.part + ', ' : ''}${Math.round(c.frac * 100)}% плитки${res.kinds.length > 1 ? ', ' + res.kinds[c.k] : ''}`;
+function cutCard(c) {
+  return `<div class="cut ${S.done[c.n] ? 'done' : ''}" id="cut${c.n}" data-cut="${c.n}"><h3>${S.done[c.n] ? '✓ ' : ''}№${c.n}<span>${Math.round(c.frac * 100)}%</span></h3>${cutSvg(c)}</div>`;
+}
+function bigCard(c) {
+  const d = S.done[c.n];
+  return `<div class="card1 ${d ? 'done' : ''}" id="big${c.n}" data-n="${c.n}"><div class="hd"><b>№${c.n}</b><span>${cutMeta(c)}</span></div>${cutSvg(c, true)}
+  <button type="button" style="width:100%" class="${d ? 'okb' : ''}" data-done="${c.n}">${d ? '✓ Вырезано' : 'Отметить: вырезано'}</button></div>`;
+}
+function bindCarousel() {
+  const car = $('car'); if (!car) return;
+  let t = 0;
+  car.addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(() => {
+    const cards = car.children, step = cards[0].offsetWidth + 12, i = Math.max(0, Math.min(cards.length - 1, Math.round(car.scrollLeft / step)));
+    const n = +cards[i].dataset.n; if (n !== S.sel) { S.sel = n; store(); draw(); }
+  }, 90); }, { passive: true });
 }
 function onTileEdge(tile, a, q) { return tile.some((t, i) => { const u = tile[(i + 1) % tile.length]; return lineDist(a, t, u) < 0.6 && lineDist(q, t, u) < 0.6; }); }
 function lineDist(p, a, b) { const L = Math.hypot(b.x - a.x, b.y - a.y) || 1; return Math.abs((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / L; }
-function markSel(scroll) {
+function markSel(scroll, instant) {
   document.querySelectorAll('.cut').forEach(e => e.classList.toggle('sel', +e.dataset.cut === S.sel));
-  if (scroll && S.sel) $('cut' + S.sel)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (!scroll || !S.sel) return;
+  const car = $('car'), card = $('big' + S.sel);
+  if (car && card) car.scrollTo({ left: card.offsetLeft - car.offsetLeft - 16 + 16 * 0, behavior: instant ? 'auto' : 'smooth' });
+  else $('cut' + S.sel)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
-function projectsPanel() {
+function homeHtml() {
   const local = projects();
-  const cl = cloud ? cloud.map(d => `<div class="proj"><span>${esc(d.name || 'Без названия')} <span class="small">${esc(d.date || '')}</span></span><span><button type="button" data-copen="${esc(d.id)}">Открыть</button> <button type="button" data-cdel="${esc(d.id)}">Удалить</button></span></div>`).join('') || '<p class="small">В облаке пока пусто.</p>' : '';
-  const status = cloud ? 'Проекты сохраняются в облаке и открываются на любом устройстве, где вы вошли в Claude.' : cloudState === 'wait' ? 'Подключаю облако…' : 'Облако недоступно здесь: проекты хранятся только в этом браузере.';
-  return `<h2>Проекты</h2>
-  <p class="small">${status}</p>
-  <label>Название текущего<input id="pname" value="${esc(S.name)}" placeholder="Например, ванная"></label>
-  <div class="row"><button type="button" class="pri" data-act="save">Сохранить текущий</button><button type="button" data-act="new">Новый проект</button></div>
-  ${cloud ? `<h2 style="margin-top:14px">В облаке</h2>${cl}` : ''}
-  <h2 style="margin-top:14px">На этом устройстве</h2>
-  ${local.length ? local.map((x, i) => `<div class="proj"><span>${esc(x.name || 'Без названия')} <span class="small">${esc(x.date || '')}</span></span><span><button type="button" data-open="${i}">Открыть</button> <button type="button" data-del="${i}">Удалить</button></span></div>`).join('') : '<p class="small">Пока нет сохранённых проектов.</p>'}
-  <div class="row"><button type="button" data-act="back">Назад</button></div>`;
+  const item = (name, date, open, del) => `<div class="proj"><span><b>${esc(name || 'Без названия')}</b><span class="small">${esc(date || '')}</span></span><span class="row" style="margin:0;flex-wrap:nowrap"><button type="button" class="pri" ${open}>Открыть</button><button type="button" ${del} aria-label="Удалить">✕</button></span></div>`;
+  const cl = cloud ? cloud.map(d => item(d.name, d.date, `data-copen="${esc(d.id)}"`, `data-cdel="${esc(d.id)}"`)).join('') : '';
+  const lc = local.map((x, i) => item(x.name, x.date, `data-open="${i}"`, `data-del="${i}"`)).join('');
+  const cur = S.sketch ? `<button type="button" class="acc" data-act="resume" style="width:100%;margin-bottom:22px;min-height:58px">Продолжить текущий${S.name ? ': ' + esc(S.name) : ''}</button>` : '';
+  const floorIco = '<svg viewBox="0 0 64 64" fill="none" stroke="#1240e0" stroke-width="3"><path d="M8 20 32 8l24 12-24 12z" fill="#c9d4ff"/><path d="M20 14l24 12M14 17l24 12M26 11l24 12M44 14 20 26M50 17 26 29M38 11 14 23"/><path d="M8 20v24l24 12 24-12V20M32 32v24"/></svg>';
+  const wallIco = '<svg viewBox="0 0 64 64" fill="none" stroke="#1240e0" stroke-width="3"><rect x="8" y="8" width="48" height="48" fill="#c9d4ff"/><path d="M8 20h48M8 32h48M8 44h48M20 8v12M44 8v12M32 20v12M14 32v12M38 32v12M26 44v12M50 44v12"/><rect x="36" y="22" width="14" height="14" fill="#fff"/></svg>';
+  return `<h2>Новый проект</h2>
+  <div class="big2"><button type="button" data-newmode="floor">${floorIco}Пол</button><button type="button" data-newmode="wall">${wallIco}Стена</button></div>
+  ${cur}
+  ${cloud ? `<h2>В облаке</h2>${cl || '<p class="small">Пока пусто. Сохранённые проекты появятся здесь и на других устройствах.</p>'}` : ''}
+  <h2>На этом устройстве</h2>${lc || '<p class="small">Сохранённых проектов пока нет.</p>'}
+  <p class="small" style="margin-top:16px">${cloud ? 'Облако подключено: проекты доступны на любом устройстве.' : cloudState === 'wait' ? 'Подключаю облако…' : 'Облако недоступно: проекты хранятся на этом устройстве.'}</p>`;
 }
-function openState(st) { S = { ...fresh(), ...st }; S.tile = { ...fresh().tile, ...S.tile }; S.mat = { ...fresh().mat, ...S.mat }; S.obs = S.obs || []; showProjects = false; rebuildRoom(); computeLayout(); if (!canGo(S.step)) S.step = 0; store(); render(); toast('Проект открыт'); }
+function openState(st) { S = { ...fresh(), ...st }; S.tile = { ...fresh().tile, ...S.tile }; S.mat = { ...fresh().mat, ...S.mat }; S.obs = S.obs || []; S.done = S.done || {}; if (S.step < 0) S.step = 0; rebuildRoom(); computeLayout(); if (!canGo(S.step)) S.step = 0; store(); render(); toast('Проект открыт'); }
 
 // ---------- облако ----------
 (async () => {
@@ -454,12 +549,12 @@ function openState(st) { S = { ...fresh(), ...st }; S.tile = { ...fresh().tile, 
     claude.use('downloads').then(d => { dl = d; }).catch(() => {});
     const [d, u] = await Promise.all([claude.use('db'), claude.use('user')]);
     uid = u ? await u.id() : null;
-    if (!d || !uid) { cloudState = 'off'; if (showProjects) render(); return; }
+    if (!d || !uid) { cloudState = 'off'; if (S.step < 0) render(); return; }
     db = d;
     db.collection('data/users/' + uid).onSnapshot(snap => {
       cloud = snap.docs.map(x => ({ id: x.id, ...x.data() })).sort((a, b) => (b.ts || 0) - (a.ts || 0));
-      cloudState = 'on'; if (showProjects) render();
-    }, () => { cloudState = 'off'; cloud = null; if (showProjects) render(); });
+      cloudState = 'on'; if (S.step < 0) render();
+    }, () => { cloudState = 'off'; cloud = null; if (S.step < 0) render(); });
   } catch (e) { cloudState = 'off'; }
 })();
 async function saveProject() {
@@ -474,7 +569,7 @@ async function saveProject() {
     try { await db.collection('data/users/' + uid).doc(S.id).set({ name: nm, date, ts: Date.now(), state: JSON.stringify(state) }); toast('Сохранено в облаке: ' + nm); }
     catch (e) { toast(e && e.code === 'quota_exceeded' ? 'Облако заполнено, сохранено на устройстве' : 'Облако не ответило, сохранено на устройстве'); }
   } else toast(localOk ? 'Сохранено на устройстве: ' + nm : 'Не удалось сохранить');
-  if (showProjects) render();
+  if (S.step < 0) render();
 }
 
 // ---------- PDF ----------
@@ -552,9 +647,20 @@ window.__buildPdf = buildPdf;
 
 // ---------- действия ----------
 document.addEventListener('click', e => {
-  const b = e.target.closest('button,[data-cut]'); if (!b || b.id === 'btnProjects') return;
+  const b = e.target.closest('button,[data-cut],input.padin'); if (!b || b.id === 'btnHome' || b.id === 'back' || b.id === 'grab' || b.closest('#pad')) return;
   const d = b.dataset;
-  if (d.step) return go(+d.step);
+  if (d.pad) return openPad(d.pad, +d.i);
+  if (d.newmode) { S = fresh(); S.mode = d.newmode; room = null; res = null; if (d.newmode === 'wall') { S.sketch = RECT.slice(); S.step = 1; } else S.step = 0; store(); setSheet(''); render(); if (S.mode === 'wall') openPad('side', 0); return; }
+  if (d.view) { S.cview = d.view; store(); return render(); }
+  if (d.nav) { const i = res.cuts.findIndex(c => c.n === S.sel), j = Math.max(0, Math.min(res.cuts.length - 1, i + +d.nav)); S.sel = res.cuts[j].n; draw(); return markSel(true); }
+  if (d.done) {
+    const n = +d.done; S.done[n] = !S.done[n]; store();
+    const card = $('big' + n); if (card) { card.classList.toggle('done', !!S.done[n]); b.classList.toggle('okb', !!S.done[n]); b.textContent = S.done[n] ? '✓ Вырезано' : 'Отметить: вырезано'; }
+    const dn = $('doneN'); if (dn) dn.textContent = res.cuts.filter(c => S.done[c.n]).length + '/' + res.cuts.length;
+    draw();
+    if (S.done[n]) { const nx = res.cuts.find(c => c.n > n && !S.done[c.n]) || res.cuts.find(c => !S.done[c.n]); if (nx) setTimeout(() => { S.sel = nx.n; draw(); markSel(true); }, 250); else toast('Все подрезки вырезаны'); }
+    return;
+  }
   if (d.go) return go(+d.go);
   if (d.mode) {
     if (S.mode === d.mode) return;
@@ -578,6 +684,7 @@ document.addEventListener('click', e => {
     return;
   }
   const a = d.act;
+  if (a === 'resume') { S.step = Math.max(0, S.lastStep ?? 0); if (!canGo(S.step)) S.step = 0; return go(S.step); }
   if (a === 'clear') { S.sketch = null; S.sides = []; S.diags = []; room = null; store(); return render(); }
   if (a === 'preset-rect') { setSketch(RECT.slice()); return render(); }
   if (a === 'preset-l') { setSketch([{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 200 }, { x: 200, y: 200 }, { x: 200, y: 400 }, { x: 0, y: 400 }]); return render(); }
@@ -600,10 +707,8 @@ document.addEventListener('click', e => {
     return;
   }
   if (a === 'save') { saveProject(); return; }
-  if (a === 'new') { S = fresh(); room = null; res = null; showProjects = false; store(); return render(); }
-  if (a === 'back') { showProjects = false; return render(); }
 });
-$('btnProjects').addEventListener('click', () => { showProjects = !showProjects; render(); });
+$('btnHome').addEventListener('click', () => { closePad(); if (S.step >= 0) S.lastStep = S.step; S.step = -1; store(); render(); });
 document.addEventListener('input', e => {
   const t = e.target, d = t.dataset;
   if (d.side) { S.sides[+d.side] = t.value; rebuildRoom(); S.grid = null; }
@@ -622,17 +727,87 @@ document.addEventListener('input', e => {
   document.querySelectorAll('#tabs button').forEach((btn, i) => btn.disabled = !canGo(i));
 });
 new ResizeObserver(() => draw()).observe(stage);
+$('sheet').addEventListener('transitionend', () => draw());
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', draw);
+
+// ---------- цифровая клавиатура ----------
+let padT = null, padStr = '';
+function openPad(kind, i) {
+  padT = { kind, i }; const n = S.sketch.length;
+  $('padWhat').textContent = kind === 'side' ? (S.mode === 'wall' ? (i === 0 ? 'Ширина стены' : 'Высота стены') : 'Стена ' + letter(i) + letter((i + 1) % n)) : 'Диагональ ' + letter(0) + letter(i + 2) + ' (можно пропустить)';
+  const v = (kind === 'side' ? S.sides : S.diags)[i];
+  padStr = v == null || v === '' ? '' : String(v).replace('.', ',');
+  $('padVal').textContent = padStr || '0';
+  $('padOk').textContent = nextPad() ? 'Дальше →' : 'Готово';
+  $('pad').classList.add('show');
+}
+function nextPad() {
+  if (!padT) return null;
+  if (S.mode === 'wall') return padT.kind === 'side' && padT.i === 0 ? { kind: 'side', i: 1 } : null;
+  const n = S.sketch.length;
+  if (padT.kind === 'side' && padT.i < n - 1) return { kind: 'side', i: padT.i + 1 };
+  if (padT.kind === 'side' && n > 3 && !num(S.diags[0])) return { kind: 'diag', i: 0 };
+  if (padT.kind === 'diag' && padT.i < n - 4) return { kind: 'diag', i: padT.i + 1 };
+  return null;
+}
+function padKey(k) {
+  if (k === 'del') padStr = padStr.slice(0, -1);
+  else if (k === ',') { if (!padStr.includes(',')) padStr = (padStr || '0') + ','; }
+  else if (padStr.replace(',', '').length < 6) padStr = padStr === '0' ? k : padStr + k;
+  $('padVal').textContent = padStr || '0';
+}
+function padCommit() {
+  const v = padStr.replace(',', '.').replace(/\.$/, '');
+  (padT.kind === 'side' ? S.sides : S.diags)[padT.i] = v;
+  rebuildRoom(); S.grid = null; store();
+  const nx = nextPad();
+  if (nx) openPad(nx.kind, nx.i); else { closePad(); if (room) toast('Размеры введены'); }
+  render();
+}
+function closePad() { $('pad').classList.remove('show'); padT = null; }
+$('pad').addEventListener('click', e => {
+  e.stopPropagation();
+  const b = e.target.closest('button');
+  if (e.target === $('pad')) return closePad();
+  if (!b) return;
+  if (b.dataset.k) return padKey(b.dataset.k);
+  if (b.id === 'padCancel') return closePad();
+  if (b.id === 'padOk') return padCommit();
+});
+document.addEventListener('keydown', e => {
+  if (!padT) return;
+  if (/^[0-9]$/.test(e.key)) padKey(e.key);
+  else if (e.key === ',' || e.key === '.') padKey(',');
+  else if (e.key === 'Backspace') padKey('del');
+  else if (e.key === 'Enter') padCommit();
+  else if (e.key === 'Escape') closePad();
+  else return;
+  e.preventDefault();
+});
+function hitMeasure(p) {
+  const poly = room || S.sketch; if (!poly || !view) return null;
+  const n = poly.length, segD = (q, a, b) => { const A = sc(a), B = sc(b), dx = B.x - A.x, dy = B.y - A.y, L = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((q.x - A.x) * dx + (q.y - A.y) * dy) / L)); return Math.hypot(q.x - A.x - t * dx, q.y - A.y - t * dy); };
+  let best = null;
+  poly.forEach((a, i) => { if (S.mode === 'wall' && i > 1) return; const d = segD(p, a, poly[(i + 1) % n]); if (d < 30 && (!best || d < best.d)) best = { d, kind: 'side', i }; });
+  if (best) return best;
+  if (S.mode === 'floor') for (let k = 2; k < n - 1; k++) { const d = segD(p, poly[0], poly[k]); if (d < 22 && (!best || d < best.d)) best = { d, kind: 'diag', i: k - 2 }; }
+  return best;
+}
+$('grab').addEventListener('click', () => { const sh = $('sheet'); setSheet(sh.classList.contains('big') ? 'small' : sh.classList.contains('small') ? (S.step === 4 ? 'mid' : '') : 'big'); });
+$('back').addEventListener('click', () => { if (padT) return closePad(); if (S.step <= 0 || (S.step === 1 && S.mode === 'wall')) { S.step = -1; store(); return render(); } go(S.step - 1); });
 
 function start(data) {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem('tile.current') || 'null'); } catch (e) {}
   S = { ...fresh(), ...(data && data.step != null ? data : saved || {}) };
-  S.tile = { ...fresh().tile, ...S.tile }; S.mat = { ...fresh().mat, ...S.mat }; S.obs = S.obs || [];
+  S.tile = { ...fresh().tile, ...S.tile }; S.mat = { ...fresh().mat, ...S.mat }; S.obs = S.obs || []; S.done = S.done || {};
+  const hot = !!(data && data.step != null);
   rebuildRoom(); if (S.step >= 3) computeLayout();
   if (!canGo(S.step)) S.step = 0;
+  if (!hot && S.step >= 0) { S.lastStep = S.step; S.step = -1; }
   render();
 }
+window.appBack = () => { if (padT) { closePad(); return true; } if (S.step >= 0) { $('back').click(); return true; } return false; };
 window.claude?.hot?.snapshot?.(() => S);
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
 }
